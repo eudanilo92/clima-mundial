@@ -220,8 +220,11 @@ def main(page: ft.Page):
             state["unit"] = "fahrenheit" if state["unit"] == "celsius" else "celsius"
             render_details_view(city)
 
+        daily_codes = daily.get("weather_code", [])
         days_column = ft.Column(spacing=6)
         for i in range(len(daily["time"])):
+            day_code = daily_codes[i] if i < len(daily_codes) else 0
+            day_icon = get_weather_icon(day_code, is_day=1)
             days_column.controls.append(
                 ft.Container(
                     padding=8,
@@ -234,7 +237,7 @@ def main(page: ft.Page):
                             ft.Text(
                                 f"Min {round(daily['temperature_2m_min'][i])}{unit_sym} / Máx {round(daily['temperature_2m_max'][i])}{unit_sym}"
                             ),
-                            ft.Text(f"🌧 {daily['precipitation_sum'][i]} mm"),
+                            ft.Text(f"{day_icon} {daily['precipitation_sum'][i]} mm"),
                         ],
                     ),
                 )
