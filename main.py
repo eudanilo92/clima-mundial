@@ -1,7 +1,5 @@
-import json
 import os
 import threading
-import webbrowser
 from pathlib import Path
 import flet as ft
 from weather_api import (
@@ -446,8 +444,8 @@ def main(page: ft.Page):
 
     def open_globe_browser(e):
         unit_sym = "°F" if state["unit"] == "fahrenheit" else "°C"
-        path = generate_globe_html(cities, state["temps_map"], unit_sym)
-        webbrowser.open(f"file:///{path}")
+        generate_globe_html(cities, state["temps_map"], unit_sym)
+        page.launch_url("/globe_view.html")
         globe_status.value = f"Globo atualizado com {len(cities)} pins!"
         page.update()
 
@@ -525,6 +523,7 @@ def main(page: ft.Page):
 ft.run(
     main,
     view=ft.AppView.WEB_BROWSER,
+    assets_dir="assets",
     host="0.0.0.0",
     port=int(os.environ.get("PORT", 8550)),
 )
