@@ -182,7 +182,12 @@ def main(page: ft.Page):
         cur_c = data_c["current"]
         daily = data["daily"]
 
-        icon_str = get_weather_icon(cur.get("weather_code", 0), cur.get("is_day", 1))
+        icon_str = get_weather_icon(
+            cur.get("weather_code", 0),
+            cur.get("is_day", 1),
+            temp=cur["temperature_2m"],
+            unit=unit,
+        )
 
         quote = get_funny_quote(
             temp_c=cur_c["temperature_2m"],
@@ -224,7 +229,8 @@ def main(page: ft.Page):
         days_column = ft.Column(spacing=6)
         for i in range(len(daily["time"])):
             day_code = daily_codes[i] if i < len(daily_codes) else 0
-            day_icon = get_weather_icon(day_code, is_day=1)
+            day_min = daily["temperature_2m_min"][i]
+            day_icon = get_weather_icon(day_code, is_day=1, temp=day_min, unit=unit)
             days_column.controls.append(
                 ft.Container(
                     padding=8,
@@ -235,7 +241,7 @@ def main(page: ft.Page):
                         controls=[
                             ft.Text(daily["time"][i], weight=ft.FontWeight.BOLD),
                             ft.Text(
-                                f"Min {round(daily['temperature_2m_min'][i])}{unit_sym} / Máx {round(daily['temperature_2m_max'][i])}{unit_sym}"
+                                f"Min {round(day_min)}{unit_sym} / Máx {round(daily['temperature_2m_max'][i])}{unit_sym}"
                             ),
                             ft.Text(f"{day_icon} {daily['precipitation_sum'][i]} mm"),
                         ],
