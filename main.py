@@ -443,13 +443,6 @@ def main(page: ft.Page):
         dialog.open = True
         page.update()
 
-    async def open_globe_browser(e):
-        unit_sym = "°F" if state["unit"] == "fahrenheit" else "°C"
-        generate_globe_html(cities, state["temps_map"], unit_sym)
-        await ft.UrlLauncher().launch_url("/globe_view.html")
-        globe_status.value = f"Globo atualizado com {len(cities)} pins!"
-        page.update()
-
     tabs = ft.Tabs(
         selected_index=0,
         length=2,
@@ -485,7 +478,7 @@ def main(page: ft.Page):
                                     ft.Button(
                                         "Abrir Globo 3D",
                                         icon=ft.Icons.OPEN_IN_BROWSER,
-                                        on_click=open_globe_browser,
+                                        url="/globe_view.html",
                                     ),
                                     globe_status,
                                 ],
