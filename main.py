@@ -1,3 +1,5 @@
+main - old
+
 import json
 import os
 import threading
@@ -14,22 +16,8 @@ from weather_api import (
 )
 from humor import get_funny_quote
 from globe import generate_globe_html
-from weather_fx import generate_weather_fx_html
 
 CITIES_FILE = Path(__file__).parent / "cities.json"
-
-DEFAULT_THEME = {"effect": "clear_night", "top": "#0f172a", "bottom": "#020617", "border": "#3b82f6"}
-
-EFFECT_LABELS = {
-    "storm": "⚡ Tempestade",
-    "rain": "🌧️ Chuva forte",
-    "drizzle": "🌦️ Chuvisco",
-    "snow": "❄️ Frio / Neve",
-    "cloudy": "☁️ Nublado",
-    "clear_day": "☀️ Céu diurno",
-    "clear_night": "🌙 Noite limpa",
-}
-
 
 def load_cities():
     if CITIES_FILE.exists():
@@ -37,18 +25,14 @@ def load_cities():
     CITIES_FILE.write_text(json.dumps(DEFAULT_CITIES, ensure_ascii=False, indent=2), encoding="utf-8")
     return list(DEFAULT_CITIES)
 
-
 def save_cities(cities):
     CITIES_FILE.write_text(json.dumps(cities, ensure_ascii=False, indent=2), encoding="utf-8")
-
 
 def main(page: ft.Page):
     page.title = "Clima Mundial"
     page.theme_mode = ft.ThemeMode.DARK
     page.window_width = 500
     page.window_height = 760
-
-    generate_weather_fx_html()
 
     cities = load_cities()
     state = {"unit": "celsius", "selected_city": None, "temps_map": {}}
@@ -91,78 +75,34 @@ def main(page: ft.Page):
         save_cities(cities)
         update_globe_async()
 
-    def apply_card_theme(card_container, theme):
-        t = theme or DEFAULT_THEME
-        card_container.border = ft.Border.all(1, t["border"])
-        card_container.gradient = ft.LinearGradient(
-            begin=ft.Alignment.TOP_LEFT,
-            end=ft.Alignment.BOTTOM_RIGHT,
-            colors=[t["top"], t["bottom"]],
-        )
-
-    def build_city_card(city, temp_str, icon_str="🌡️", theme=None):
-        t = theme or DEFAULT_THEME
-        effect = t.get("effect", "clear_night")
-        badge_text = EFFECT_LABELS.get(effect, "")
-
-        subtitle_text = ft.Text(
-            f"{city.get('country', '')} • {badge_text}".strip(" •"),
-            color=ft.Colors.WHITE_70,
-            size=12,
-        )
-        icon_control = ft.Text(icon_str, size=24)
-        temp_control = ft.Text(temp_str, size=20, weight=ft.FontWeight.W_600, color=ft.Colors.WHITE)
-
-        fx_button = ft.IconButton(
-            icon=ft.Icons.ANIMATION,
-            icon_color=ft.Colors.CYAN_200,
-            tooltip="Ver animação do céu",
-            url=f"/weather_fx.html?effect={effect}",
-        )
-
-        card = ft.Container(
-            border_radius=14,
-            border=ft.Border.all(1, t["border"]),
-            gradient=ft.LinearGradient(
-                begin=ft.Alignment.TOP_LEFT,
-                end=ft.Alignment.BOTTOM_RIGHT,
-                colors=[t["top"], t["bottom"]],
-            ),
+    def build_city_card(city, temp_str, icon_str="🌡️"):
+        return ft.Card(
             content=ft.ListTile(
-                title=ft.Text(city["name"], weight=ft.FontWeight.BOLD, size=18, color=ft.Colors.WHITE),
-                subtitle=subtitle_text,
+                title=ft.Text(city["name"], weight=ft.FontWeight.BOLD, size=18),
+                subtitle=ft.Text(city.get("country", "")),
                 trailing=ft.Row(
                     tight=True,
-                    spacing=4,
+                    spacing=6,
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     controls=[
-                        icon_control,
-                        temp_control,
-                        fx_button,
+                        ft.Text(icon_str, size=24),
+                        ft.Text(temp_str, size=20, weight=ft.FontWeight.W_600),
                         ft.IconButton(
                             icon=ft.Icons.DELETE_OUTLINE,
-                            icon_color=ft.Colors.RED_200,
+                            icon_color=ft.Colors.RED_300,
                             tooltip="Remover cidade",
                             on_click=lambda e, c=city: remove_city(c),
                         ),
                         ft.IconButton(
                             icon=ft.Icons.CHEVRON_RIGHT,
-                            icon_color=ft.Colors.WHITE,
                             tooltip="Ver detalhes (10 dias)",
                             on_click=lambda e, c=city: open_details(c),
                         ),
                     ],
                 ),
                 on_click=lambda e, c=city: open_details(c),
-            ),
+            )
         )
-        card.data = {
-            "icon": icon_control,
-            "temp": temp_control,
-            "subtitle": subtitle_text,
-            "fx_btn": fx_button,
-        }
-        return card
 
     def prefetch_summary(item):
         key = f"{item['lat']},{item['lon']}"
@@ -184,23 +124,17 @@ def main(page: ft.Page):
             summary = get_current_summary_fast(city["lat"], city["lon"], unit)
             temp_str = f"{summary['temp']}{unit_sym}"
             icon_str = summary["icon"]
-            theme = summary.get("theme", DEFAULT_THEME)
             state["temps_map"][key] = summary["temp"]
             prefetch_cache[(key, unit)] = summary
         except Exception:
             temp_str = "--"
             icon_str = "🌡️"
-            theme = DEFAULT_THEME
             state["temps_map"][key] = None
 
         card = cards_map.get(key)
-        if card and isinstance(card.data, dict):
-            card.data["icon"].value = icon_str
-            card.data["temp"].value = temp_str
-            badge = EFFECT_LABELS.get(theme.get("effect", "clear_night"), "")
-            card.data["subtitle"].value = f"{city.get('country', '')} • {badge}".strip(" •")
-            card.data["fx_btn"].url = f"/weather_fx.html?effect={theme.get('effect', 'clear_night')}"
-            apply_card_theme(card, theme)
+        if card:
+            card.content.trailing.controls[0].value = icon_str
+            card.content.trailing.controls[1].value = temp_str
             page.update()
         update_globe_async()
 
@@ -217,23 +151,20 @@ def main(page: ft.Page):
             if cached is not None:
                 temp_str = f"{cached['temp']}{unit_sym}"
                 icon_str = cached["icon"]
-                theme = cached.get("theme", DEFAULT_THEME)
                 new_temps_map[key] = cached["temp"]
             else:
                 try:
                     summary = get_current_summary_fast(city["lat"], city["lon"], unit)
                     temp_str = f"{summary['temp']}{unit_sym}"
                     icon_str = summary["icon"]
-                    theme = summary.get("theme", DEFAULT_THEME)
                     new_temps_map[key] = summary["temp"]
                     prefetch_cache[(key, unit)] = summary
                 except Exception:
                     temp_str = "--"
                     icon_str = "🌡️"
-                    theme = DEFAULT_THEME
                     new_temps_map[key] = None
 
-            card = build_city_card(city, temp_str, icon_str, theme)
+            card = build_city_card(city, temp_str, icon_str)
             cards_map[key] = card
             cities_list_view.controls.append(card)
 
@@ -267,6 +198,7 @@ def main(page: ft.Page):
             is_coastal=city.get("coastal", False),
         )
 
+        # Consulta maré / ondas para cidades litorâneas (a nível mundial)
         marine_controls = []
         if city.get("coastal", False):
             marine = get_marine_tide(city["lat"], city["lon"])
@@ -388,6 +320,7 @@ def main(page: ft.Page):
         )
         page.update()
 
+    # Diálogo de busca híbrida (RMSP local em 0 ms + OpenStreetMap RMSP + Mundo)
     search_results = ft.ListView(height=240, spacing=2)
     search_status = ft.Text("Digite pelo menos 2 letras...", size=12, color=ft.Colors.GREY_400)
     search_tiles = []
@@ -504,15 +437,14 @@ def main(page: ft.Page):
             if prefetched is not None:
                 temp_str = f"{prefetched['temp']}{unit_sym}"
                 icon_str = prefetched["icon"]
-                theme = prefetched.get("theme", DEFAULT_THEME)
                 state["temps_map"][key] = prefetched["temp"]
-                card = build_city_card(new_city, temp_str, icon_str, theme)
+                card = build_city_card(new_city, temp_str, icon_str)
                 cards_map[key] = card
                 cities_list_view.controls.append(card)
                 save_cities(cities)
                 update_globe_async()
             else:
-                card = build_city_card(new_city, "...", "⏳", DEFAULT_THEME)
+                card = build_city_card(new_city, "...", "⏳")
                 cards_map[key] = card
                 cities_list_view.controls.append(card)
                 save_cities(cities)
