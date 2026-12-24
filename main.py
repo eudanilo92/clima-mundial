@@ -241,7 +241,11 @@ def main(page: ft.Page):
                                 wrap=True,
                                 controls=[
                                     ft.Text(f"💦 Umidade: {cur.get('relative_humidity_2m', '--')}%"),
-                                    ft.Text(f"🌡️ Pressão: {round(cur['surface_pressure'])} hPa" if cur.get("surface_pressure") is not None else "🌡️ Pressão: -- hPa"),
+                                    ft.Text(
+                                        f"🌡️ Pressão: {round(cur['surface_pressure'])} hPa"
+                                        if cur.get("surface_pressure") is not None
+                                        else "🌡️ Pressão: -- hPa"
+                                    ),
                                 ],
                             ),
                             ft.Container(
@@ -518,10 +522,9 @@ def main(page: ft.Page):
     page.add(tabs)
     render_cities()
 
-ft.app(
-    target=main,
+ft.run(
+    main,
     view=ft.AppView.WEB_BROWSER,
-    web_renderer=ft.WebRenderer.AUTO,
     host="0.0.0.0",
     port=int(os.environ.get("PORT", 8550)),
 )
