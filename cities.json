@@ -1,0 +1,16 @@
+[
+  {
+    "name": "São Paulo",
+    "country": "BR",
+    "lat": -23.5505,
+    "lon": -46.6333,
+    "coastal": false
+  },
+  {
+    "name": "Parelheiros",
+    "country": "São Paulo - SP",
+    "lat": -23.8264,
+    "lon": -46.7294,
+    "coastal": false
+  }
+]
