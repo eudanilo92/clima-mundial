@@ -2,70 +2,97 @@ import json
 import unicodedata
 from pathlib import Path
 
-GLOBE_HTML_PATH = Path(__file__).parent / "globe_view.html"
+ASSETS_DIR = Path(__file__).parent / "assets"
+ASSETS_DIR.mkdir(exist_ok=True)
+GLOBE_FILE = ASSETS_DIR / "globe_view.html"
 
-def remove_accents(text: str) -> str:
-    """Remove acentos (agudo, til, circunflexo, cedilha, etc.) de uma string."""
-    if not text:
-        return ""
-    nfkd = unicodedata.normalize("NFKD", text)
+
+def _strip_accents(text: str) -> str:
+    nfkd = unicodedata.normalize("NFKD", text or "")
     return "".join(ch for ch in nfkd if not unicodedata.combining(ch))
 
-def generate_globe_html(cities: list, temps_map: dict | None = None, unit_sym: str = "°C") -> str:
-    temps_map = temps_map or {}
-    points = []
 
-    for c in cities:
-        key = f"{c['lat']},{c['lon']}"
+def generate_globe_html(cities: list[dict], temps_map: dict, unit_sym: str = "°C") -> str:
+    """Gera o globo 3D interativo em assets/globe_view.html para ser servido na web."""
+    markers = []
+    for city in cities:
+        key = f"{city['lat']},{city['lon']}"
         temp = temps_map.get(key)
-        clean_name = remove_accents(c["name"])
-        label_text = f"{clean_name} {temp}{unit_sym}" if temp is not None else clean_name
-
-        points.append({
-            "lat": c["lat"],
-            "lng": c["lon"],
-            "name": label_text,
-            "color": "#00e5ff" if c.get("coastal") else "#ffab00",
+        temp_label = f"{temp}{unit_sym}" if temp is not None else "--"
+        clean_name = _strip_accents(city.get("name", ""))
+        markers.append({
+            "lat": city["lat"],
+            "lng": city["lon"],
+            "label": f"{clean_name}: {temp_label}",
+            "size": 0.45,
+            "color": "#38bdf8",
         })
 
-    points_json = json.dumps(points, ensure_ascii=True)
+    markers_json = json.dumps(markers, ensure_ascii=True)
 
     html = f"""<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Globo 3D - Clima Mundial</title>
   <style>
-    html, body {{ margin: 0; padding: 0; overflow: hidden; background: #070b14; }}
-    #globeViz {{ width: 100vw; height: 100vh; }}
+    html, body {{
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #020617;
+      font-family: Arial, sans-serif;
+    }}
+    #globeViz {{
+      width: 100%;
+      height: 100%;
+    }}
+    #hint {{
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: #cbd5e1;
+      background: rgba(15, 23, 42, 0.78);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      pointer-events: none;
+    }}
   </style>
   <script src="https://unpkg.com/globe.gl"></script>
 </head>
 <body>
   <div id="globeViz"></div>
+  <div id="hint">Clique e arraste para girar • Role para dar zoom</div>
   <script>
-    const points = {points_json};
-    const world = Globe()(document.getElementById('globeViz'))
+    const markers = {markers_json};
+
+    const globe = Globe()(document.getElementById('globeViz'))
       .globeImageUrl('https://unpkg.com/three-globe/example/img/earth-blue-marble.jpg')
-      .backgroundColor('#070b14')
-      .pointsData(points)
-      .pointLat('lat')
-      .pointLng('lng')
-      .pointColor('color')
-      .pointAltitude(0.12)
-      .pointRadius(0.6)
-      .labelsData(points)
-      .labelLat('lat')
-      .labelLng('lng')
-      .labelText('name')
-      .labelSize(1.6)
-      .labelDotRadius(0.4)
-      .labelColor(() => 'rgba(255, 255, 255, 0.95)')
+      .bumpImageUrl('https://unpkg.com/three-globe/example/img/earth-topology.png')
+      .backgroundImageUrl('https://unpkg.com/three-globe/example/img/night-sky.png')
+      .labelsData(markers)
+      .labelLat(d => d.lat)
+      .labelLng(d => d.lng)
+      .labelText(d => d.label)
+      .labelSize(1.5)
+      .labelDotRadius(0.45)
+      .labelColor(() => '#38bdf8')
       .labelResolution(2);
 
-    world.controls().autoRotate = false;
+    const controls = globe.controls();
+    controls.autoRotate = false;
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+
+    globe.pointOfView({{ lat: -23.55, lng: -46.63, altitude: 2.2 }}, 0);
   </script>
 </body>
 </html>
 """
-    GLOBE_HTML_PATH.write_text(html, encoding="utf-8")
-    return str(GLOBE_HTML_PATH.resolve())
+    GLOBE_FILE.write_text(html, encoding="utf-8")
+    return str(GLOBE_FILE)
