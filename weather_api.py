@@ -278,8 +278,18 @@ def _normalize(text: str) -> str:
     nfkd = unicodedata.normalize("NFKD", text or "")
     return "".join(ch for ch in nfkd if not unicodedata.combining(ch)).lower()
 
-def get_weather_icon(code: int, is_day: int = 1) -> str:
-    """Mapeamento oficial WMO (Open-Meteo) para ícones de clima (dia/noite)."""
+def get_weather_icon(code: int, is_day: int = 1, temp: float | None = None, unit: str = "celsius") -> str:
+    """
+    Mapeamento oficial WMO (Open-Meteo) para ícones de clima (dia/noite).
+    Se a temperatura estiver extremamente baixa (<= 2 °C / <= 35.6 °F), exibe floco de neve (❄️).
+    """
+    if temp is not None:
+        temp_c = (temp - 32) * 5 / 9 if unit == "fahrenheit" else temp
+        if temp_c <= 2:
+            return "❄️"
+
+    if code in (71, 73, 75, 77, 85, 86):
+        return "❄️"
     if code == 0:
         return "☀️" if is_day else "🌙"
     if code in (1, 2):
@@ -292,8 +302,6 @@ def get_weather_icon(code: int, is_day: int = 1) -> str:
         return "🌦️"
     if code in (61, 63, 65, 66, 67, 80, 81, 82):
         return "🌧️"
-    if code in (71, 73, 75, 77, 85, 86):
-        return "❄️"
     if code in (95, 96, 99):
         return "⛈️"
     return "🌡️"
@@ -338,7 +346,7 @@ def search_local_rmsp(query: str) -> list[dict]:
     return matches[:15]
 
 def get_current_summary_fast(lat: float, lon: float, unit: str = "celsius") -> dict:
-    """Consulta rápida com temperatura atual, ícone WMO (dia/noite) e vento."""
+    """Consulta rápida com temperatura atual, ícone WMO (ou ❄️ no frio extremo) e vento."""
     temp_unit = "fahrenheit" if unit == "fahrenheit" else "celsius"
     wind_unit = "mph" if unit == "fahrenheit" else "kmh"
     url = "https://api.open-meteo.com/v1/forecast"
@@ -353,14 +361,15 @@ def get_current_summary_fast(lat: float, lon: float, unit: str = "celsius") -> d
     resp = _SESSION.get(url, params=params, timeout=5)
     resp.raise_for_status()
     cur = resp.json()["current"]
+    temp_val = round(cur["temperature_2m"])
     code = cur.get("weather_code", 0)
     is_day = cur.get("is_day", 1)
     return {
-        "temp": round(cur["temperature_2m"]),
+        "temp": temp_val,
         "code": code,
         "is_day": is_day,
         "wind": round(cur.get("wind_speed_10m", 0)),
-        "icon": get_weather_icon(code, is_day),
+        "icon": get_weather_icon(code, is_day, temp=temp_val, unit=temp_unit),
     }
 
 def get_current_temp_fast(lat: float, lon: float, unit: str = "celsius") -> float:
@@ -380,7 +389,7 @@ def get_weather(lat: float, lon: float, unit: str = "celsius") -> dict:
             "surface_pressure,precipitation,snowfall,wind_speed_10m,"
             "weather_code,is_day"
         ),
-        "daily": "temperature_2m_max,temperature_2m_min,precipitation_sum",
+        "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum",
         "forecast_days": 10,
         "temperature_unit": temp_unit,
         "wind_speed_unit": wind_unit,
