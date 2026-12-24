@@ -5,8 +5,10 @@ from pathlib import Path
 import flet as ft
 from weather_api import (
     DEFAULT_CITIES,
-    get_current_temp_fast,
+    get_current_summary_fast,
+    get_marine_tide,
     get_weather,
+    get_weather_icon,
     search_city,
     search_local_rmsp,
 )
@@ -71,14 +73,17 @@ def main(page: ft.Page):
         save_cities(cities)
         update_globe_async()
 
-    def build_city_card(city, temp_str):
+    def build_city_card(city, temp_str, icon_str="🌡️"):
         return ft.Card(
             content=ft.ListTile(
                 title=ft.Text(city["name"], weight=ft.FontWeight.BOLD, size=18),
                 subtitle=ft.Text(city.get("country", "")),
                 trailing=ft.Row(
                     tight=True,
+                    spacing=6,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     controls=[
+                        ft.Text(icon_str, size=24),
                         ft.Text(temp_str, size=20, weight=ft.FontWeight.W_600),
                         ft.IconButton(
                             icon=ft.Icons.DELETE_OUTLINE,
@@ -97,34 +102,37 @@ def main(page: ft.Page):
             )
         )
 
-    def prefetch_temp(item):
+    def prefetch_summary(item):
         key = f"{item['lat']},{item['lon']}"
         unit = state["unit"]
         cache_key = (key, unit)
         if cache_key in prefetch_cache:
             return
         try:
-            temp_val = get_current_temp_fast(item["lat"], item["lon"], unit)
-            prefetch_cache[cache_key] = temp_val
+            summary = get_current_summary_fast(item["lat"], item["lon"], unit)
+            prefetch_cache[cache_key] = summary
         except Exception:
             pass
 
-    def fetch_single_city_temp(city):
+    def fetch_single_city_summary(city):
         key = city_key(city)
         unit = state["unit"]
         unit_sym = "°F" if unit == "fahrenheit" else "°C"
         try:
-            temp_val = get_current_temp_fast(city["lat"], city["lon"], unit)
-            temp_str = f"{temp_val}{unit_sym}"
-            state["temps_map"][key] = temp_val
-            prefetch_cache[(key, unit)] = temp_val
+            summary = get_current_summary_fast(city["lat"], city["lon"], unit)
+            temp_str = f"{summary['temp']}{unit_sym}"
+            icon_str = summary["icon"]
+            state["temps_map"][key] = summary["temp"]
+            prefetch_cache[(key, unit)] = summary
         except Exception:
             temp_str = "--"
+            icon_str = "🌡️"
             state["temps_map"][key] = None
 
         card = cards_map.get(key)
         if card:
-            card.content.trailing.controls[0].value = temp_str
+            card.content.trailing.controls[0].value = icon_str
+            card.content.trailing.controls[1].value = temp_str
             page.update()
         update_globe_async()
 
@@ -139,19 +147,22 @@ def main(page: ft.Page):
             key = city_key(city)
             cached = prefetch_cache.get((key, unit))
             if cached is not None:
-                temp_str = f"{cached}{unit_sym}"
-                new_temps_map[key] = cached
+                temp_str = f"{cached['temp']}{unit_sym}"
+                icon_str = cached["icon"]
+                new_temps_map[key] = cached["temp"]
             else:
                 try:
-                    temp_val = get_current_temp_fast(city["lat"], city["lon"], unit)
-                    temp_str = f"{temp_val}{unit_sym}"
-                    new_temps_map[key] = temp_val
-                    prefetch_cache[(key, unit)] = temp_val
+                    summary = get_current_summary_fast(city["lat"], city["lon"], unit)
+                    temp_str = f"{summary['temp']}{unit_sym}"
+                    icon_str = summary["icon"]
+                    new_temps_map[key] = summary["temp"]
+                    prefetch_cache[(key, unit)] = summary
                 except Exception:
                     temp_str = "--"
+                    icon_str = "🌡️"
                     new_temps_map[key] = None
 
-            card = build_city_card(city, temp_str)
+            card = build_city_card(city, temp_str, icon_str)
             cards_map[key] = card
             cities_list_view.controls.append(card)
 
@@ -171,12 +182,39 @@ def main(page: ft.Page):
         cur_c = data_c["current"]
         daily = data["daily"]
 
+        icon_str = get_weather_icon(cur.get("weather_code", 0), cur.get("is_day", 1))
+
         quote = get_funny_quote(
             temp_c=cur_c["temperature_2m"],
             rain_mm=cur_c.get("precipitation", 0),
             snow_cm=cur_c.get("snowfall", 0),
             is_coastal=city.get("coastal", False),
         )
+
+        # Consulta maré / ondas para cidades litorâneas (a nível mundial)
+        marine_controls = []
+        if city.get("coastal", False):
+            marine = get_marine_tide(city["lat"], city["lon"])
+            if marine:
+                period_txt = f" • Período: {marine['wave_period']} s" if marine.get("wave_period") else ""
+                marine_controls.append(
+                    ft.Container(
+                        padding=10,
+                        border_radius=10,
+                        bgcolor=ft.Colors.CYAN_900,
+                        content=ft.Row(
+                            spacing=10,
+                            controls=[
+                                ft.Text("🌊", size=22),
+                                ft.Text(
+                                    f"Maré / Ondas: {marine['wave_height']} m{period_txt}",
+                                    size=14,
+                                    weight=ft.FontWeight.W_600,
+                                ),
+                            ],
+                        ),
+                    )
+                )
 
         def toggle_unit(e):
             state["unit"] = "fahrenheit" if state["unit"] == "celsius" else "celsius"
@@ -224,7 +262,14 @@ def main(page: ft.Page):
                         padding=16,
                         spacing=12,
                         controls=[
-                            ft.Text(f"{round(cur['temperature_2m'])}{unit_sym}", size=48, weight=ft.FontWeight.BOLD),
+                            ft.Row(
+                                spacing=12,
+                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                controls=[
+                                    ft.Text(icon_str, size=48),
+                                    ft.Text(f"{round(cur['temperature_2m'])}{unit_sym}", size=48, weight=ft.FontWeight.BOLD),
+                                ],
+                            ),
                             ft.Text(f"Sensação térmica: {round(cur['apparent_temperature'])}{unit_sym}", size=16),
                             ft.Row(
                                 spacing=16,
@@ -247,6 +292,7 @@ def main(page: ft.Page):
                                     ),
                                 ],
                             ),
+                            *marine_controls,
                             ft.Container(
                                 padding=12,
                                 border_radius=10,
@@ -275,7 +321,7 @@ def main(page: ft.Page):
         confirm_add_btn.disabled = False
         search_status.value = f"Selecionado: {item['display']}"
         page.update()
-        threading.Thread(target=prefetch_temp, args=(item,), daemon=True).start()
+        threading.Thread(target=prefetch_summary, args=(item,), daemon=True).start()
 
     def render_search_results(found, query, is_partial=False):
         search_results.controls.clear()
@@ -378,19 +424,20 @@ def main(page: ft.Page):
             cities.append(new_city)
             prefetched = prefetch_cache.get((key, unit))
             if prefetched is not None:
-                temp_str = f"{prefetched}{unit_sym}"
-                state["temps_map"][key] = prefetched
-                card = build_city_card(new_city, temp_str)
+                temp_str = f"{prefetched['temp']}{unit_sym}"
+                icon_str = prefetched["icon"]
+                state["temps_map"][key] = prefetched["temp"]
+                card = build_city_card(new_city, temp_str, icon_str)
                 cards_map[key] = card
                 cities_list_view.controls.append(card)
                 save_cities(cities)
                 update_globe_async()
             else:
-                card = build_city_card(new_city, "...")
+                card = build_city_card(new_city, "...", "⏳")
                 cards_map[key] = card
                 cities_list_view.controls.append(card)
                 save_cities(cities)
-                threading.Thread(target=fetch_single_city_temp, args=(new_city,), daemon=True).start()
+                threading.Thread(target=fetch_single_city_summary, args=(new_city,), daemon=True).start()
 
         dialog.open = False
         page.update()
