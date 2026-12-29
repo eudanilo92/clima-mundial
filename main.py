@@ -1291,6 +1291,15 @@ def main(page: ft.Page):
         save_cities(cities)
         render_cities()
 
+    def format_city_clock_subtitle(city, clock_label: str) -> str:
+        is_current_loc = bool(city.get("is_current_location", False))
+        parts = []
+        if is_current_loc:
+            parts.append(tr(lang(), "loc_current_label"))
+        if clock_label:
+            parts.append(clock_label)
+        return " • ".join(parts)
+
     def build_city_card(city, temp_str, icon_str="🌡️"):
         l = lang()
         pal = palette()
@@ -1305,7 +1314,7 @@ def main(page: ft.Page):
         temp_text = ft.Text(temp_str, size=20, weight=ft.FontWeight.W_600, color=pal["text"])
         clock_label = get_city_clock_label(city["lat"], city["lon"])
         clock_text = ft.Text(
-            f" - {clock_label}" if clock_label else "",
+            format_city_clock_subtitle(city, clock_label),
             size=13,
             color=pal["muted"],
             overflow=ft.TextOverflow.ELLIPSIS,
@@ -1338,11 +1347,8 @@ def main(page: ft.Page):
             ),
         )
 
-        subtitle_text = (
-            f"{tr(l, 'loc_current_label')} • {city.get('country', '')}".strip(" •")
-            if is_current_loc
-            else city.get("country", "")
-        )
+        country = (city.get("country") or "").strip()
+        title_str = f"{city['name']} - {country}" if country else city["name"]
 
         card = ft.Card(
             margin=0,
@@ -1358,11 +1364,10 @@ def main(page: ft.Page):
                         ft.Icon(ft.Icons.PUSH_PIN, size=16, color=ft.Colors.AMBER_700 if is_day else ft.Colors.AMBER_300)
                         if is_pinned
                         else ft.Container(width=0),
-                        ft.Text(city["name"], weight=ft.FontWeight.BOLD, size=18, color=pal["text"]),
-                        clock_text,
+                        ft.Text(title_str, weight=ft.FontWeight.BOLD, size=18, color=pal["text"]),
                     ],
                 ),
-                subtitle=ft.Text(subtitle_text, color=pal["muted"]),
+                subtitle=clock_text,
                 trailing=ft.Row(
                     tight=True,
                     spacing=6,
@@ -1447,7 +1452,7 @@ def main(page: ft.Page):
                 changed = False
                 for _, (_, _, clock_text, city) in list(card_refs.items()):
                     label = get_city_clock_label(city["lat"], city["lon"])
-                    formatted = f" - {label}" if label else ""
+                    formatted = format_city_clock_subtitle(city, label)
                     if clock_text.value != formatted:
                         clock_text.value = formatted
                         changed = True
@@ -1494,7 +1499,7 @@ def main(page: ft.Page):
             icon_text, temp_text, clock_text, _ = refs
             icon_text.value = icon_str
             temp_text.value = temp_str
-            clock_text.value = f" - {clock_label}" if clock_label else ""
+            clock_text.value = format_city_clock_subtitle(city, clock_label)
             page.update()
         update_globe_async()
 
