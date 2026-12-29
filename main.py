@@ -674,7 +674,7 @@ def get_moon_times_for_date(lat: float, lon: float, target_date_utc: datetime, f
                 "start_date": date_str,
                 "end_date": date_str,
             },
-            timeout=5,
+            timeout=4,
         )
         if resp.ok:
             daily = resp.json().get("daily") or {}
@@ -1307,25 +1307,36 @@ def main(page: ft.Page):
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def build_moon_animation_panel(city, cursor: datetime, l: str, fallback_rise: str, fallback_set: str, on_advance) -> ft.Container:
+    def build_moon_animation_panel(
+        city,
+        cursor: datetime,
+        l: str,
+        fallback_rise: str,
+        fallback_set: str,
+        on_advance,
+    ) -> ft.Container:
         """Painel direito com animação da fase lunar, iluminação e nascente/poente do dia selecionado."""
         sel_emoji, sel_key = _compute_moon_phase(cursor)
         illum_pct = _compute_moon_illumination_pct(cursor)
         sel_date_str = cursor.strftime("%d/%m/%Y")
-        rise_hm, set_hm = get_moon_times_for_date(city["lat"], city["lon"], cursor, fallback_rise, fallback_set)
+        rise_hm, set_hm = get_moon_times_for_date(
+            city["lat"], city["lon"], cursor, fallback_rise, fallback_set
+        )
 
-        glow_color = ft.Colors.with_opacity(0.24, ft.Colors.AMBER_200 if illum_pct >= 50 else ft.Colors.INDIGO_200)
+        glow_color = ft.Colors.with_opacity(
+            0.24, ft.Colors.AMBER_200 if illum_pct >= 50 else ft.Colors.INDIGO_200
+        )
         moon_anim_circle = ft.Container(
-            width=96,
-            height=96,
-            border_radius=48,
+            width=92,
+            height=92,
+            border_radius=46,
             bgcolor=glow_color,
             alignment=ft.Alignment.CENTER,
             scale=1.0,
             opacity=1.0,
-            animate_scale=ft.Animation(320, ft.AnimationCurve.EASE_OUT_BACK),
-            animate_opacity=ft.Animation(240, ft.AnimationCurve.EASE_OUT),
-            content=ft.Text(sel_emoji, size=58),
+            animate_scale=ft.Animation(300, ft.AnimationCurve.EASE_OUT_BACK),
+            animate_opacity=ft.Animation(220, ft.AnimationCurve.EASE_OUT),
+            content=ft.Text(sel_emoji, size=54),
         )
 
         return ft.Container(
@@ -1386,8 +1397,15 @@ def main(page: ft.Page):
             ),
         )
 
-    def build_moon_calendar_panel(city, l: str, fallback_rise: str, fallback_set: str, on_advance, on_select_day) -> ft.Container:
-        """Constrói o layout dividido: calendário lunar à esquerda e animação + nascente/poente à direita."""
+    def build_moon_calendar_panel(
+        city,
+        l: str,
+        fallback_rise: str,
+        fallback_set: str,
+        on_advance,
+        on_select_day,
+    ) -> ft.Container:
+        """Calendário lunar à esquerda e animação + nascente/poente à direita."""
         cursor = state["moon_cursor_utc"]
         year, month = cursor.year, cursor.month
         cal = calendar.Calendar(firstweekday=6)
@@ -1412,7 +1430,7 @@ def main(page: ft.Page):
             day_cells = []
             for day_num in week:
                 if day_num == 0:
-                    day_cells.append(ft.Container(width=32, height=38))
+                    day_cells.append(ft.Container(width=32, height=36))
                 else:
                     day_dt = datetime(year, month, day_num, 12, 0, tzinfo=timezone.utc)
                     d_emoji, _ = _compute_moon_phase(day_dt)
@@ -1420,7 +1438,7 @@ def main(page: ft.Page):
                     day_cells.append(
                         ft.Container(
                             width=32,
-                            height=38,
+                            height=36,
                             border_radius=8,
                             ink=True,
                             bgcolor=ft.Colors.INDIGO_700 if is_selected else ft.Colors.SURFACE_CONTAINER_HIGHEST,
@@ -1431,7 +1449,11 @@ def main(page: ft.Page):
                                 tight=True,
                                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                                 controls=[
-                                    ft.Text(str(day_num), size=10, color=ft.Colors.WHITE if is_selected else ft.Colors.GREY_300),
+                                    ft.Text(
+                                        str(day_num),
+                                        size=10,
+                                        color=ft.Colors.WHITE if is_selected else ft.Colors.GREY_300,
+                                    ),
                                     ft.Text(d_emoji, size=12),
                                 ],
                             ),
@@ -1446,7 +1468,7 @@ def main(page: ft.Page):
             )
 
         calendar_left = ft.Container(
-            width=266,
+            width=268,
             padding=ft.Padding.only(left=10, right=10, top=12, bottom=12),
             border_radius=10,
             bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
@@ -1471,17 +1493,19 @@ def main(page: ft.Page):
             ),
         )
 
-        right_panel = build_moon_animation_panel(city, cursor, l, fallback_rise, fallback_set, on_advance)
+        right_panel = build_moon_animation_panel(
+            city, cursor, l, fallback_rise, fallback_set, on_advance
+        )
 
         return ft.Container(
             margin=ft.Margin.only(top=10),
-            content=ft.ResponsiveRow(
-                spacing=10,
-                run_spacing=10,
-                vertical_alignment=ft.CrossAxisAlignment.STRETCH,
+            content=ft.Row(
+                spacing=12,
+                vertical_alignment=ft.CrossAxisAlignment.START,
+                scroll=ft.ScrollMode.AUTO,
                 controls=[
-                    ft.Column(col={"xs": 12, "md": 7}, controls=[calendar_left]),
-                    ft.Column(col={"xs": 12, "md": 5}, controls=[right_panel]),
+                    calendar_left,
+                    ft.Container(width=230, content=right_panel),
                 ],
             ),
         )
