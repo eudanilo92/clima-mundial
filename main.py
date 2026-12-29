@@ -111,7 +111,7 @@ def main(page: ft.Page):
 
         background = ft.Container(
             border_radius=12,
-            padding=ft.padding.symmetric(horizontal=18),
+            padding=ft.Padding.only(left=18, right=18),
             bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
             content=ft.Row(
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
@@ -695,6 +695,7 @@ def main(page: ft.Page):
     )
     page.add(tabs)
     render_cities()
+
 
 ft.run(
     main,
