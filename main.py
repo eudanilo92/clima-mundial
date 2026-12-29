@@ -548,7 +548,7 @@ def main(page: ft.Page):
 
         card = ft.Card(
             margin=0,
-            color="#00000000",
+            bgcolor=ft.Colors.TRANSPARENT,
             elevation=0,
             content=tile,
         )
