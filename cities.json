@@ -14,10 +14,10 @@
     "coastal": true
   },
   {
-    "name": "Brasília",
+    "name": "Curitiba",
     "country": "BR",
-    "lat": -15.7939,
-    "lon": -47.8828,
+    "lat": -25.4284,
+    "lon": -49.2733,
     "coastal": false
   }
 ]
