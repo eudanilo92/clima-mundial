@@ -138,35 +138,40 @@ def get_sun_times(lat: float, lon: float, weather_data: dict | None = None) -> t
 
 
 def build_sun_badge(mode: str) -> ft.Container:
-    """Desenho compacto de nascer ('rise') ou pôr ('set') do sol sobre o horizonte."""
+    """Desenho compacto de nascer ('rise') ou pôr ('set') do sol usando Stack/Container."""
     is_rise = mode == "rise"
     sun_color = ft.Colors.AMBER_300 if is_rise else ft.Colors.DEEP_ORANGE_400
-    ray_color = ft.Colors.YELLOW_200 if is_rise else ft.Colors.ORANGE_300
     horizon_color = ft.Colors.CYAN_200 if is_rise else ft.Colors.INDIGO_200
-    sun_y = 22.0 if is_rise else 28.0
-
-    shapes = [
-        ft.canvas.Line(0, 34, 54, 34, paint=ft.Paint(color=horizon_color, stroke_width=2.0)),
-        ft.canvas.Circle(27, sun_y, 9.5, paint=ft.Paint(color=sun_color)),
-    ]
-    if is_rise:
-        shapes.extend([
-            ft.canvas.Line(27, 4, 27, 10, paint=ft.Paint(color=ray_color, stroke_width=2.0)),
-            ft.canvas.Line(12, 11, 16, 15, paint=ft.Paint(color=ray_color, stroke_width=2.0)),
-            ft.canvas.Line(42, 11, 38, 15, paint=ft.Paint(color=ray_color, stroke_width=2.0)),
-            ft.canvas.Line(27, 25, 27, 18, paint=ft.Paint(color=ft.Colors.WHITE, stroke_width=1.6)),
-        ])
-    else:
-        shapes.extend([
-            ft.canvas.Line(12, 22, 16, 26, paint=ft.Paint(color=ray_color, stroke_width=1.8)),
-            ft.canvas.Line(42, 22, 38, 26, paint=ft.Paint(color=ray_color, stroke_width=1.8)),
-            ft.canvas.Line(27, 18, 27, 25, paint=ft.Paint(color=ft.Colors.WHITE, stroke_width=1.6)),
-        ])
+    arrow_icon = ft.Icons.ARROW_UPWARD if is_rise else ft.Icons.ARROW_DOWNWARD
+    sun_top = 12 if is_rise else 18
 
     return ft.Container(
         width=54,
         height=40,
-        content=ft.canvas.Canvas(shapes=shapes, width=54, height=40),
+        content=ft.Stack(
+            controls=[
+                ft.Container(
+                    left=16,
+                    top=sun_top,
+                    width=22,
+                    height=22,
+                    border_radius=11,
+                    bgcolor=sun_color,
+                ),
+                ft.Container(
+                    left=0,
+                    top=33,
+                    width=54,
+                    height=2,
+                    bgcolor=horizon_color,
+                ),
+                ft.Container(
+                    right=0,
+                    top=0,
+                    content=ft.Icon(arrow_icon, size=14, color=ft.Colors.WHITE),
+                ),
+            ]
+        ),
     )
 
 
