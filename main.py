@@ -1,9 +1,10 @@
 import asyncio
+import calendar
 import json
 import math
 import os
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 import flet as ft
@@ -87,6 +88,12 @@ I18N = {
         "moon_title": "Fase da Lua",
         "moonrise": "Nascer da lua",
         "moonset": "Pôr da lua",
+        "moon_expand_tooltip": "Expandir calendário lunar",
+        "moon_collapse_tooltip": "Recolher calendário lunar",
+        "moon_cal_title": "Calendário Lunar",
+        "moon_cal_hint": "Clique ou toque para ver a próxima fase",
+        "moon_next_phase_btn": "Próxima fase",
+        "moon_selected_info": "{date}: {emoji} {phase}",
         "moon_new": "Lua Nova",
         "moon_waxing_crescent": "Lua Crescente Inicial",
         "moon_first_quarter": "Quarto Crescente",
@@ -95,6 +102,7 @@ I18N = {
         "moon_waning_gibbous": "Minguante Gibosa",
         "moon_last_quarter": "Quarto Minguante",
         "moon_waning_crescent": "Lua Minguante Inicial",
+        "weekdays": ["D", "S", "T", "Q", "Q", "S", "S"],
         "alerts_title": "Alertas e Condições Severas",
         "alert_none": "Sem alertas severos estimados (tornado, furacão, calor ou frio extremo).",
         "alert_tornado_high": "Alerta severo: condições convectivas compatíveis com possível tornado.",
@@ -176,6 +184,12 @@ I18N = {
         "moon_title": "Moon Phase",
         "moonrise": "Moonrise",
         "moonset": "Moonset",
+        "moon_expand_tooltip": "Expand lunar calendar",
+        "moon_collapse_tooltip": "Collapse lunar calendar",
+        "moon_cal_title": "Lunar Calendar",
+        "moon_cal_hint": "Click or tap to step to the next phase",
+        "moon_next_phase_btn": "Next phase",
+        "moon_selected_info": "{date}: {emoji} {phase}",
         "moon_new": "New Moon",
         "moon_waxing_crescent": "Waxing Crescent",
         "moon_first_quarter": "First Quarter",
@@ -184,6 +198,7 @@ I18N = {
         "moon_waning_gibbous": "Waning Gibbous",
         "moon_last_quarter": "Last Quarter",
         "moon_waning_crescent": "Waning Crescent",
+        "weekdays": ["S", "M", "T", "W", "T", "F", "S"],
         "alerts_title": "Alerts & Severe Conditions",
         "alert_none": "No severe alerts estimated (tornado, hurricane, heatwave, or cold wave).",
         "alert_tornado_high": "Severe alert: convective conditions consistent with a possible tornado.",
@@ -265,6 +280,12 @@ I18N = {
         "moon_title": "Fase Lunar",
         "moonrise": "Salida de la luna",
         "moonset": "Puesta de la luna",
+        "moon_expand_tooltip": "Expandir calendario lunar",
+        "moon_collapse_tooltip": "Contraer calendario lunar",
+        "moon_cal_title": "Calendario Lunar",
+        "moon_cal_hint": "Haz clic o toca para ver la siguiente fase",
+        "moon_next_phase_btn": "Siguiente fase",
+        "moon_selected_info": "{date}: {emoji} {phase}",
         "moon_new": "Luna Nueva",
         "moon_waxing_crescent": "Luna Creciente",
         "moon_first_quarter": "Cuarto Creciente",
@@ -273,6 +294,7 @@ I18N = {
         "moon_waning_gibbous": "Gibosa Menguante",
         "moon_last_quarter": "Cuarto Menguante",
         "moon_waning_crescent": "Luna Menguante",
+        "weekdays": ["D", "L", "M", "X", "J", "V", "S"],
         "alerts_title": "Alertas y Condiciones Severas",
         "alert_none": "Sin alertas severas estimadas (tornado, huracán, calor o frío extremo).",
         "alert_tornado_high": "Alerta severa: condiciones convectivas compatibles con posible tornado.",
@@ -354,6 +376,12 @@ I18N = {
         "moon_title": "Phase de la Lune",
         "moonrise": "Lever de lune",
         "moonset": "Coucher de lune",
+        "moon_expand_tooltip": "Développer le calendrier lunaire",
+        "moon_collapse_tooltip": "Réduire le calendrier lunaire",
+        "moon_cal_title": "Calendrier Lunaire",
+        "moon_cal_hint": "Cliquez ou touchez pour la phase suivante",
+        "moon_next_phase_btn": "Phase suivante",
+        "moon_selected_info": "{date} : {emoji} {phase}",
         "moon_new": "Nouvelle Lune",
         "moon_waxing_crescent": "Premier Croissant",
         "moon_first_quarter": "Premier Quartier",
@@ -362,6 +390,7 @@ I18N = {
         "moon_waning_gibbous": "Gibbeuse Décroissante",
         "moon_last_quarter": "Dernier Quartier",
         "moon_waning_crescent": "Dernier Croissant",
+        "weekdays": ["D", "L", "M", "M", "J", "V", "S"],
         "alerts_title": "Alertes & Conditions Sévères",
         "alert_none": "Aucune alerte sévère estimée (tornade, ouragan, canicule ou vague de froid).",
         "alert_tornado_high": "Alerte sévère : conditions convectives compatibles avec une tornade.",
@@ -550,6 +579,17 @@ def _compute_moon_phase(dt_utc: datetime) -> tuple[str, str]:
     return ("🌘", "moon_waning_crescent")
 
 
+def _find_next_phase_date(start_dt_utc: datetime) -> datetime:
+    """Encontra o próximo dia (UTC) em que a fase lunar muda em relação a start_dt_utc."""
+    _, current_key = _compute_moon_phase(start_dt_utc)
+    for offset in range(1, 35):
+        candidate = start_dt_utc + timedelta(days=offset)
+        _, next_key = _compute_moon_phase(candidate)
+        if next_key != current_key:
+            return candidate
+    return start_dt_utc + timedelta(days=1)
+
+
 def _fallback_moon_times(lat: float, lon: float, tz_name: str | None) -> tuple[str, str]:
     """Fallback via API pública de efemérides (sunrise-sunset.org) caso a Open-Meteo não envie lua."""
     try:
@@ -673,20 +713,17 @@ def build_weather_alerts(city, cur_c: dict, extras: dict, lang: str) -> list[tup
     lat = abs(float(city.get("lat") or 0.0))
     wave_m = extras.get("max_wave_m")
 
-    # Tornados / tempestades severas
     if code in (96, 99) and gusts_kmh >= 85:
         alerts.append((f"🌪️ {tr(lang, 'alert_tornado_high')}", ft.Colors.RED_900))
     elif code >= 95 and gusts_kmh >= 65:
         alerts.append((f"🌪️ {tr(lang, 'alert_tornado_watch')}", ft.Colors.DEEP_ORANGE_900))
 
-    # Furacões / ciclones tropicais (estimativa costeira + ventos intensos)
     tropical_band = lat <= 35.0
     if is_coastal and gusts_kmh >= 118 and tropical_band:
         alerts.append((f"🌀 {tr(lang, 'alert_hurricane_high')}", ft.Colors.RED_900))
     elif is_coastal and (gusts_kmh >= 85 or (wave_m is not None and wave_m >= 5.0)):
         alerts.append((f"🌀 {tr(lang, 'alert_hurricane_watch')}", ft.Colors.BLUE_900))
 
-    # Onda de calor / onda de frio
     max_list = extras.get("daily_max_c") or []
     min_list = extras.get("daily_min_c") or []
     peak_max = max([temp_c, apparent_c, *max_list]) if (max_list or temp_c) else temp_c
@@ -793,6 +830,8 @@ def main(page: ft.Page):
         "selected_city": None,
         "temps_map": {},
         "refreshing": False,
+        "moon_calendar_open": False,
+        "moon_cursor_utc": datetime.now(timezone.utc),
     }
     search_timer = {"handle": None}
     search_seq = {"id": 0}
@@ -837,6 +876,8 @@ def main(page: ft.Page):
 
     def open_details(city):
         state["selected_city"] = city
+        state["moon_calendar_open"] = False
+        state["moon_cursor_utc"] = datetime.now(timezone.utc)
         render_details_view(city)
 
     def remove_city(city):
@@ -1130,6 +1171,114 @@ def main(page: ft.Page):
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def build_moon_calendar_panel(city, l: str) -> ft.Container:
+        """Constrói o calendário lunar centralizado abaixo da linha da Fase da Lua."""
+        cursor = state["moon_cursor_utc"]
+        year, month = cursor.year, cursor.month
+        cal = calendar.Calendar(firstweekday=6)  # Domingo primeiro
+        weeks = cal.monthdayscalendar(year, month)
+        weekdays = I18N.get(l, I18N["pt"]).get("weekdays", ["D", "S", "T", "Q", "Q", "S", "S"])
+
+        sel_emoji, sel_key = _compute_moon_phase(cursor)
+        sel_date_str = cursor.strftime("%d/%m/%Y")
+
+        def advance_to_next_phase(e):
+            state["moon_cursor_utc"] = _find_next_phase_date(state["moon_cursor_utc"])
+            render_details_view(city, replace_top=True)
+
+        header_row = ft.Row(
+            alignment=ft.MainAxisAlignment.CENTER,
+            spacing=6,
+            controls=[
+                ft.Container(
+                    width=36,
+                    alignment=ft.Alignment.CENTER,
+                    content=ft.Text(wd, size=11, weight=ft.FontWeight.BOLD, color=ft.Colors.GREY_400),
+                )
+                for wd in weekdays
+            ],
+        )
+
+        week_rows = []
+        for week in weeks:
+            day_cells = []
+            for day_num in week:
+                if day_num == 0:
+                    day_cells.append(ft.Container(width=36, height=40))
+                else:
+                    day_dt = datetime(year, month, day_num, 12, 0, tzinfo=timezone.utc)
+                    d_emoji, _ = _compute_moon_phase(day_dt)
+                    is_selected = day_num == cursor.day
+                    day_cells.append(
+                        ft.Container(
+                            width=36,
+                            height=40,
+                            border_radius=8,
+                            ink=True,
+                            bgcolor=ft.Colors.INDIGO_700 if is_selected else ft.Colors.SURFACE_CONTAINER_LOW,
+                            alignment=ft.Alignment.CENTER,
+                            on_click=advance_to_next_phase,
+                            content=ft.Column(
+                                spacing=0,
+                                tight=True,
+                                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                                controls=[
+                                    ft.Text(str(day_num), size=10, color=ft.Colors.WHITE if is_selected else ft.Colors.GREY_300),
+                                    ft.Text(d_emoji, size=13),
+                                ],
+                            ),
+                        )
+                    )
+            week_rows.append(
+                ft.Row(
+                    alignment=ft.MainAxisAlignment.CENTER,
+                    spacing=6,
+                    controls=day_cells,
+                )
+            )
+
+        return ft.Container(
+            margin=ft.Margin.only(top=10),
+            padding=ft.Padding.only(left=12, right=12, top=12, bottom=12),
+            border_radius=10,
+            bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
+            alignment=ft.Alignment.CENTER,
+            content=ft.Column(
+                spacing=8,
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    ft.Text(
+                        f"{tr(l, 'moon_cal_title')} — {month:02d}/{year}",
+                        size=14,
+                        weight=ft.FontWeight.BOLD,
+                    ),
+                    ft.Text(
+                        tr(l, "moon_cal_hint"),
+                        size=11,
+                        color=ft.Colors.GREY_400,
+                        text_align=ft.TextAlign.CENTER,
+                    ),
+                    header_row,
+                    *week_rows,
+                    ft.Container(
+                        padding=ft.Padding.only(left=12, right=12, top=6, bottom=6),
+                        border_radius=8,
+                        bgcolor=ft.Colors.INDIGO_900,
+                        content=ft.Text(
+                            tr(l, "moon_selected_info", date=sel_date_str, emoji=sel_emoji, phase=tr(l, sel_key)),
+                            size=13,
+                            weight=ft.FontWeight.W_600,
+                        ),
+                    ),
+                    ft.Button(
+                        tr(l, "moon_next_phase_btn"),
+                        icon=ft.Icons.ARROW_FORWARD,
+                        on_click=advance_to_next_phase,
+                    ),
+                ],
+            ),
+        )
+
     def render_details_view(city, replace_top: bool = False):
         l = lang()
         unit = state["unit"]
@@ -1150,7 +1299,6 @@ def main(page: ft.Page):
 
         extras = get_weather_extras(city["lat"], city["lon"], is_coastal)
 
-        # Alertas e condições severas
         alerts_items = build_weather_alerts(city, cur_c, extras, l)
         alerts_card = ft.Container(
             padding=ft.Padding.only(left=12, right=12, top=10, bottom=10),
@@ -1174,7 +1322,6 @@ def main(page: ft.Page):
             ),
         )
 
-        # Nascer e pôr do sol
         sunrise_hm, sunset_hm = get_sun_times(city["lat"], city["lon"], data)
         sun_card = ft.Container(
             padding=ft.Padding.only(left=12, right=12, top=10, bottom=10),
@@ -1218,13 +1365,14 @@ def main(page: ft.Page):
             ),
         )
 
-        # Fase da lua + nascente e poente da lua
+        def toggle_moon_calendar(e):
+            state["moon_calendar_open"] = not state["moon_calendar_open"]
+            render_details_view(city, replace_top=True)
+
         moon_emoji, moon_key = _compute_moon_phase(datetime.now(timezone.utc))
-        moon_card = ft.Container(
-            padding=ft.Padding.only(left=12, right=12, top=10, bottom=10),
-            border_radius=10,
-            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
-            content=ft.Row(
+        is_moon_open = bool(state["moon_calendar_open"])
+        moon_controls = [
+            ft.Row(
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 controls=[
@@ -1244,7 +1392,8 @@ def main(page: ft.Page):
                         ],
                     ),
                     ft.Row(
-                        spacing=14,
+                        spacing=10,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
                         controls=[
                             ft.Column(
                                 spacing=1,
@@ -1264,13 +1413,26 @@ def main(page: ft.Page):
                                     ft.Text(extras.get("moonset", "--:--"), size=14, weight=ft.FontWeight.W_600),
                                 ],
                             ),
+                            ft.IconButton(
+                                icon=ft.Icons.EXPAND_LESS if is_moon_open else ft.Icons.EXPAND_MORE,
+                                tooltip=tr(l, "moon_collapse_tooltip" if is_moon_open else "moon_expand_tooltip"),
+                                on_click=toggle_moon_calendar,
+                            ),
                         ],
                     ),
                 ],
-            ),
+            )
+        ]
+        if is_moon_open:
+            moon_controls.append(build_moon_calendar_panel(city, l))
+
+        moon_card = ft.Container(
+            padding=ft.Padding.only(left=12, right=12, top=10, bottom=10),
+            border_radius=10,
+            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+            content=ft.Column(spacing=0, controls=moon_controls),
         )
 
-        # Direção do vento (para onde sopra)
         wind_dir_from = extras.get("wind_dir_from")
         if wind_dir_from is not None:
             wind_to_deg = (float(wind_dir_from) + 180.0) % 360.0
@@ -1293,7 +1455,6 @@ def main(page: ft.Page):
         else:
             wind_dir_row = ft.Text(tr(l, "wind_na"), size=14)
 
-        # Visibilidade em km com botão para alternar para milhas
         vis_m = extras.get("visibility_m")
         if vis_m is not None:
             vis_km = float(vis_m) / 1000.0
@@ -1326,7 +1487,6 @@ def main(page: ft.Page):
             ),
         )
 
-        # Índice UV
         uv_card = ft.Container(
             padding=ft.Padding.only(left=12, right=12, top=10, bottom=10),
             border_radius=10,
@@ -1463,7 +1623,7 @@ def main(page: ft.Page):
                     leading=ft.IconButton(
                         ft.Icons.ARROW_BACK,
                         on_click=lambda e: (
-                            state.update({"selected_city": None}),
+                            state.update({"selected_city": None, "moon_calendar_open": False}),
                             page.views.pop(),
                             render_cities(),
                             page.update(),
