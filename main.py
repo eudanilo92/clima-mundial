@@ -31,6 +31,239 @@ except Exception:
 CITIES_FILE = Path(__file__).parent / "cities.json"
 _TZ_CACHE = {}
 
+I18N = {
+    "pt": {
+        "page_title": "Clima Mundial",
+        "appbar_title": "Previsão do Tempo",
+        "add_city": "Adicionar Cidade",
+        "add_city_dialog_title": "Adicionar Cidade",
+        "add_btn": "Adicionar",
+        "cancel_btn": "Cancelar",
+        "refresh_tooltip": "Atualizar previsões",
+        "updated_at": "Atualizado às {time}",
+        "refresh_failed": "Falha ao atualizar: {err}",
+        "tab_cities": "Cidades",
+        "tab_globe": "Globo 3D",
+        "globe_title": "Globo Terrestre Interativo",
+        "globe_desc": "Os pins com as temperaturas atualizam automaticamente quando você adiciona ou remove cidades.",
+        "globe_open": "Abrir Globo 3D",
+        "pin_top": "Fixar no topo",
+        "remove": "Remover",
+        "remove_tooltip": "Remover cidade",
+        "details_tooltip": "Ver detalhes (10 dias)",
+        "search_label": "Digite cidade ou bairro",
+        "search_hint": "Ex: Parelheiros, Alphaville, Santi...",
+        "search_min_chars": "Digite pelo menos 2 letras...",
+        "search_partial_empty": "Buscando na Grande SP e no mundo...",
+        "search_none": "Nenhum local encontrado para '{query}'.",
+        "search_partial_suffix": " (buscando mais opções...)",
+        "search_ready_suffix": " Clique para selecionar:",
+        "search_count": "{count} opção(ões) encontrada(s).{suffix}",
+        "search_selected": "Selecionado: {display}",
+        "search_error": "Erro ao buscar: {err}",
+        "switch_unit": "Trocar para {unit}",
+        "feels_like": "Sensação térmica: {temp}{unit}",
+        "rain": "Chuva",
+        "snow": "Neve",
+        "wind": "Vento",
+        "humidity": "Umidade",
+        "pressure": "Pressão",
+        "pressure_na": "Pressão: -- hPa",
+        "sunrise": "Nascer do sol",
+        "sunset": "Pôr do sol",
+        "co2": "CO₂: {val} ppm",
+        "co2_na": "CO₂: -- ppm",
+        "air_quality": "Qualidade do ar: {aqi} AQI ({label})",
+        "air_quality_na": "Qualidade do ar: --",
+        "aqi_good": "Boa",
+        "aqi_fair": "Razoável",
+        "aqi_moderate": "Moderada",
+        "aqi_poor": "Ruim",
+        "aqi_very_poor": "Muito ruim",
+        "aqi_extremely_poor": "Extremamente ruim",
+        "waves": "Ondas: {height} m{period}{direction}",
+        "wave_period": " • Período: {period} s",
+        "wave_dir": " • Dir.: {deg}°",
+        "surf_condition": "Condição para surfe: {status}",
+        "forecast_10d": "Previsão para os próximos 10 dias",
+        "min_max": "Min {min}{unit} / Máx {max}{unit}",
+    },
+    "en": {
+        "page_title": "World Weather",
+        "appbar_title": "Weather Forecast",
+        "add_city": "Add City",
+        "add_city_dialog_title": "Add City",
+        "add_btn": "Add",
+        "cancel_btn": "Cancel",
+        "refresh_tooltip": "Refresh forecasts",
+        "updated_at": "Updated at {time}",
+        "refresh_failed": "Failed to refresh: {err}",
+        "tab_cities": "Cities",
+        "tab_globe": "3D Globe",
+        "globe_title": "Interactive Earth Globe",
+        "globe_desc": "Temperature pins update automatically whenever you add or remove cities.",
+        "globe_open": "Open 3D Globe",
+        "pin_top": "Pin to top",
+        "remove": "Remove",
+        "remove_tooltip": "Remove city",
+        "details_tooltip": "View details (10 days)",
+        "search_label": "Enter city or neighborhood",
+        "search_hint": "Ex: Parelheiros, Alphaville, Santi...",
+        "search_min_chars": "Type at least 2 letters...",
+        "search_partial_empty": "Searching Greater SP and worldwide...",
+        "search_none": "No location found for '{query}'.",
+        "search_partial_suffix": " (searching more options...)",
+        "search_ready_suffix": " Click to select:",
+        "search_count": "{count} option(s) found.{suffix}",
+        "search_selected": "Selected: {display}",
+        "search_error": "Search error: {err}",
+        "switch_unit": "Switch to {unit}",
+        "feels_like": "Feels like: {temp}{unit}",
+        "rain": "Rain",
+        "snow": "Snow",
+        "wind": "Wind",
+        "humidity": "Humidity",
+        "pressure": "Pressure",
+        "pressure_na": "Pressure: -- hPa",
+        "sunrise": "Sunrise",
+        "sunset": "Sunset",
+        "co2": "CO₂: {val} ppm",
+        "co2_na": "CO₂: -- ppm",
+        "air_quality": "Air quality: {aqi} AQI ({label})",
+        "air_quality_na": "Air quality: --",
+        "aqi_good": "Good",
+        "aqi_fair": "Fair",
+        "aqi_moderate": "Moderate",
+        "aqi_poor": "Poor",
+        "aqi_very_poor": "Very poor",
+        "aqi_extremely_poor": "Extremely poor",
+        "waves": "Waves: {height} m{period}{direction}",
+        "wave_period": " • Period: {period} s",
+        "wave_dir": " • Dir.: {deg}°",
+        "surf_condition": "Surf conditions: {status}",
+        "forecast_10d": "10-day forecast",
+        "min_max": "Min {min}{unit} / Max {max}{unit}",
+    },
+    "es": {
+        "page_title": "Clima Mundial",
+        "appbar_title": "Pronóstico del Tiempo",
+        "add_city": "Añadir Ciudad",
+        "add_city_dialog_title": "Añadir Ciudad",
+        "add_btn": "Añadir",
+        "cancel_btn": "Cancelar",
+        "refresh_tooltip": "Actualizar pronósticos",
+        "updated_at": "Actualizado a las {time}",
+        "refresh_failed": "Error al actualizar: {err}",
+        "tab_cities": "Ciudades",
+        "tab_globe": "Globo 3D",
+        "globe_title": "Globo Terrestre Interactivo",
+        "globe_desc": "Los pines con temperaturas se actualizan automáticamente al añadir o quitar ciudades.",
+        "globe_open": "Abrir Globo 3D",
+        "pin_top": "Fijar arriba",
+        "remove": "Eliminar",
+        "remove_tooltip": "Eliminar ciudad",
+        "details_tooltip": "Ver detalles (10 días)",
+        "search_label": "Escribe ciudad o barrio",
+        "search_hint": "Ej: Parelheiros, Alphaville, Santi...",
+        "search_min_chars": "Escribe al menos 2 letras...",
+        "search_partial_empty": "Buscando en Gran SP y en el mundo...",
+        "search_none": "No se encontró ningún lugar para '{query}'.",
+        "search_partial_suffix": " (buscando más opciones...)",
+        "search_ready_suffix": " Haz clic para seleccionar:",
+        "search_count": "{count} opción(es) encontrada(s).{suffix}",
+        "search_selected": "Seleccionado: {display}",
+        "search_error": "Error al buscar: {err}",
+        "switch_unit": "Cambiar a {unit}",
+        "feels_like": "Sensación térmica: {temp}{unit}",
+        "rain": "Lluvia",
+        "snow": "Nieve",
+        "wind": "Viento",
+        "humidity": "Humedad",
+        "pressure": "Presión",
+        "pressure_na": "Presión: -- hPa",
+        "sunrise": "Amanecer",
+        "sunset": "Atardecer",
+        "co2": "CO₂: {val} ppm",
+        "co2_na": "CO₂: -- ppm",
+        "air_quality": "Calidad del aire: {aqi} AQI ({label})",
+        "air_quality_na": "Calidad del aire: --",
+        "aqi_good": "Buena",
+        "aqi_fair": "Aceptable",
+        "aqi_moderate": "Moderada",
+        "aqi_poor": "Mala",
+        "aqi_very_poor": "Muy mala",
+        "aqi_extremely_poor": "Extremadamente mala",
+        "waves": "Olas: {height} m{period}{direction}",
+        "wave_period": " • Período: {period} s",
+        "wave_dir": " • Dir.: {deg}°",
+        "surf_condition": "Condición para surf: {status}",
+        "forecast_10d": "Pronóstico para los próximos 10 días",
+        "min_max": "Mín {min}{unit} / Máx {max}{unit}",
+    },
+    "fr": {
+        "page_title": "Météo Mondiale",
+        "appbar_title": "Prévisions Météo",
+        "add_city": "Ajouter Ville",
+        "add_city_dialog_title": "Ajouter une Ville",
+        "add_btn": "Ajouter",
+        "cancel_btn": "Annuler",
+        "refresh_tooltip": "Actualiser les prévisions",
+        "updated_at": "Mis à jour à {time}",
+        "refresh_failed": "Échec de l'actualisation : {err}",
+        "tab_cities": "Villes",
+        "tab_globe": "Globe 3D",
+        "globe_title": "Globe Terrestre Interactif",
+        "globe_desc": "Les repères de température se mettent à jour automatiquement lorsque vous ajoutez ou supprimez des villes.",
+        "globe_open": "Ouvrir le Globe 3D",
+        "pin_top": "Épingler en haut",
+        "remove": "Supprimer",
+        "remove_tooltip": "Supprimer la ville",
+        "details_tooltip": "Voir les détails (10 jours)",
+        "search_label": "Saisir une ville ou un quartier",
+        "search_hint": "Ex : Parelheiros, Alphaville, Santi...",
+        "search_min_chars": "Saisissez au moins 2 lettres...",
+        "search_partial_empty": "Recherche dans le Grand SP et dans le monde...",
+        "search_none": "Aucun lieu trouvé pour « {query} ».",
+        "search_partial_suffix": " (recherche d'autres options...)",
+        "search_ready_suffix": " Cliquez pour sélectionner :",
+        "search_count": "{count} option(s) trouvée(s).{suffix}",
+        "search_selected": "Sélectionné : {display}",
+        "search_error": "Erreur de recherche : {err}",
+        "switch_unit": "Passer en {unit}",
+        "feels_like": "Ressenti : {temp}{unit}",
+        "rain": "Pluie",
+        "snow": "Neige",
+        "wind": "Vent",
+        "humidity": "Humidité",
+        "pressure": "Pression",
+        "pressure_na": "Pression : -- hPa",
+        "sunrise": "Lever du soleil",
+        "sunset": "Coucher du soleil",
+        "co2": "CO₂ : {val} ppm",
+        "co2_na": "CO₂ : -- ppm",
+        "air_quality": "Qualité de l'air : {aqi} AQI ({label})",
+        "air_quality_na": "Qualité de l'air : --",
+        "aqi_good": "Bonne",
+        "aqi_fair": "Correcte",
+        "aqi_moderate": "Modérée",
+        "aqi_poor": "Mauvaise",
+        "aqi_very_poor": "Très mauvaise",
+        "aqi_extremely_poor": "Extrêmement mauvaise",
+        "waves": "Vagues : {height} m{period}{direction}",
+        "wave_period": " • Période : {period} s",
+        "wave_dir": " • Dir. : {deg}°",
+        "surf_condition": "Conditions de surf : {status}",
+        "forecast_10d": "Prévisions sur 10 jours",
+        "min_max": "Min {min}{unit} / Max {max}{unit}",
+    },
+}
+
+
+def tr(lang: str, key: str, **kwargs) -> str:
+    bundle = I18N.get(lang) or I18N["pt"]
+    template = bundle.get(key) or I18N["pt"].get(key, key)
+    return template.format(**kwargs) if kwargs else template
+
 
 def load_cities():
     if CITIES_FILE.exists():
@@ -201,29 +434,30 @@ def get_air_quality_data(lat: float, lon: float) -> dict:
     return result
 
 
-def aqi_status_label(aqi: float) -> str:
-    """Retorna a classificação textual para o European AQI."""
+def aqi_status_label(aqi: float, lang: str = "pt") -> str:
+    """Retorna a classificação textual para o European AQI no idioma selecionado."""
     if aqi <= 20:
-        return "Boa"
+        return tr(lang, "aqi_good")
     if aqi <= 40:
-        return "Razoável"
+        return tr(lang, "aqi_fair")
     if aqi <= 60:
-        return "Moderada"
+        return tr(lang, "aqi_moderate")
     if aqi <= 80:
-        return "Ruim"
+        return tr(lang, "aqi_poor")
     if aqi <= 100:
-        return "Muito ruim"
-    return "Extremamente ruim"
+        return tr(lang, "aqi_very_poor")
+    return tr(lang, "aqi_extremely_poor")
 
 
 def main(page: ft.Page):
-    page.title = "Clima Mundial"
-    page.theme_mode = ft.ThemeMode.DARK
-    page.window_width = 500
-    page.window_height = 760
-
     cities = load_cities()
-    state = {"unit": "celsius", "selected_city": None, "temps_map": {}, "refreshing": False}
+    state = {
+        "unit": "celsius",
+        "lang": "pt",
+        "selected_city": None,
+        "temps_map": {},
+        "refreshing": False,
+    }
     search_timer = {"handle": None}
     search_seq = {"id": 0}
     search_cache = {}
@@ -232,6 +466,14 @@ def main(page: ft.Page):
     cards_map = {}
     card_refs = {}
     clock_task = {"task": None}
+
+    def lang() -> str:
+        return state["lang"]
+
+    page.title = tr(lang(), "page_title")
+    page.theme_mode = ft.ThemeMode.DARK
+    page.window_width = 500
+    page.window_height = 760
 
     cities_list_view = ft.ListView(expand=True, spacing=8, padding=12)
     globe_status = ft.Text("", size=13, color=ft.Colors.GREY_400)
@@ -295,6 +537,7 @@ def main(page: ft.Page):
         render_cities()
 
     def build_city_card(city, temp_str, icon_str="🌡️"):
+        l = lang()
         key = city_key(city)
         threshold = 110.0
         drag_x = 0.0
@@ -323,13 +566,13 @@ def main(page: ft.Page):
                         spacing=6,
                         controls=[
                             ft.Icon(ft.Icons.PUSH_PIN, color=ft.Colors.WHITE, size=20),
-                            ft.Text("Fixar no topo", color=ft.Colors.WHITE, weight=ft.FontWeight.BOLD),
+                            ft.Text(tr(l, "pin_top"), color=ft.Colors.WHITE, weight=ft.FontWeight.BOLD),
                         ],
                     ),
                     ft.Row(
                         spacing=6,
                         controls=[
-                            ft.Text("Remover", color=ft.Colors.WHITE, weight=ft.FontWeight.BOLD),
+                            ft.Text(tr(l, "remove"), color=ft.Colors.WHITE, weight=ft.FontWeight.BOLD),
                             ft.Icon(ft.Icons.DELETE_OUTLINE, color=ft.Colors.WHITE, size=20),
                         ],
                     ),
@@ -362,12 +605,12 @@ def main(page: ft.Page):
                         ft.IconButton(
                             icon=ft.Icons.DELETE_OUTLINE,
                             icon_color=ft.Colors.RED_300,
-                            tooltip="Remover cidade",
+                            tooltip=tr(l, "remove_tooltip"),
                             on_click=lambda e, c=city: remove_city(c),
                         ),
                         ft.IconButton(
                             icon=ft.Icons.CHEVRON_RIGHT,
-                            tooltip="Ver detalhes (10 dias)",
+                            tooltip=tr(l, "details_tooltip"),
                             on_click=lambda e, c=city: open_details(c),
                         ),
                     ],
@@ -540,9 +783,9 @@ def main(page: ft.Page):
                 prefetch_cache.clear()
                 render_cities()
                 now_str = datetime.now().strftime("%H:%M:%S")
-                show_toast(f"Atualizado às {now_str}")
+                show_toast(tr(lang(), "updated_at", time=now_str))
             except Exception as err:
-                show_toast(f"Falha ao atualizar: {err}")
+                show_toast(tr(lang(), "refresh_failed", err=err))
             finally:
                 state["refreshing"] = False
                 refresh_icon_btn.disabled = False
@@ -550,7 +793,8 @@ def main(page: ft.Page):
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def render_details_view(city):
+    def render_details_view(city, replace_top: bool = False):
+        l = lang()
         unit = state["unit"]
         unit_sym = "°F" if unit == "fahrenheit" else "°C"
         wind_sym = "mph" if unit == "fahrenheit" else "km/h"
@@ -580,7 +824,7 @@ def main(page: ft.Page):
                                 spacing=1,
                                 tight=True,
                                 controls=[
-                                    ft.Text("Nascer do sol", size=12, color=ft.Colors.GREY_300),
+                                    ft.Text(tr(l, "sunrise"), size=12, color=ft.Colors.GREY_300),
                                     ft.Text(sunrise_hm, size=15, weight=ft.FontWeight.W_600),
                                 ],
                             ),
@@ -595,7 +839,7 @@ def main(page: ft.Page):
                                 spacing=1,
                                 tight=True,
                                 controls=[
-                                    ft.Text("Pôr do sol", size=12, color=ft.Colors.GREY_300),
+                                    ft.Text(tr(l, "sunset"), size=12, color=ft.Colors.GREY_300),
                                     ft.Text(sunset_hm, size=15, weight=ft.FontWeight.W_600),
                                 ],
                             ),
@@ -623,12 +867,12 @@ def main(page: ft.Page):
         co2_ppm = air.get("co2_ppm")
         aqi_val = air.get("aqi")
 
-        co2_text = f"🫧 CO₂: {round(co2_ppm)} ppm" if co2_ppm is not None else "🫧 CO₂: -- ppm"
+        co2_text = f"🫧 {tr(l, 'co2', val=round(co2_ppm))}" if co2_ppm is not None else f"🫧 {tr(l, 'co2_na')}"
         if aqi_val is not None:
-            aqi_label = aqi_status_label(aqi_val)
-            aqi_text = f"🍃 Qualidade do ar: {round(aqi_val)} AQI ({aqi_label})"
+            aqi_label = aqi_status_label(aqi_val, l)
+            aqi_text = f"🍃 {tr(l, 'air_quality', aqi=round(aqi_val), label=aqi_label)}"
         else:
-            aqi_text = "🍃 Qualidade do ar: --"
+            aqi_text = f"🍃 {tr(l, 'air_quality_na')}"
 
         air_card = ft.Container(
             padding=ft.Padding.only(left=12, right=12, top=10, bottom=10),
@@ -650,9 +894,13 @@ def main(page: ft.Page):
             marine = get_marine_tide(city["lat"], city["lon"])
             if marine:
                 surf_status = get_surf_condition(marine)
-                period_txt = f" • Período: {marine['wave_period']} s" if marine.get("wave_period") else ""
+                period_txt = (
+                    tr(l, "wave_period", period=marine["wave_period"])
+                    if marine.get("wave_period")
+                    else ""
+                )
                 dir_txt = (
-                    f" • Dir.: {round(marine['wave_direction'])}°"
+                    tr(l, "wave_dir", deg=round(marine["wave_direction"]))
                     if marine.get("wave_direction") is not None
                     else ""
                 )
@@ -669,13 +917,19 @@ def main(page: ft.Page):
                                     controls=[
                                         ft.Text("🌊", size=22),
                                         ft.Text(
-                                            f"Ondas: {marine['wave_height']} m{period_txt}{dir_txt}",
+                                            tr(
+                                                l,
+                                                "waves",
+                                                height=marine["wave_height"],
+                                                period=period_txt,
+                                                direction=dir_txt,
+                                            ),
                                             size=14,
                                             weight=ft.FontWeight.W_600,
                                         ),
                                     ],
                                 ),
-                                ft.Text(f"🏄 Condição para surfe: {surf_status}", size=13),
+                                ft.Text(f"🏄 {tr(l, 'surf_condition', status=surf_status)}", size=13),
                             ],
                         ),
                     )
@@ -683,7 +937,7 @@ def main(page: ft.Page):
 
         def toggle_unit(e):
             state["unit"] = "fahrenheit" if state["unit"] == "celsius" else "celsius"
-            render_details_view(city)
+            render_details_view(city, replace_top=True)
 
         daily_codes = daily.get("weather_code", [])
         days_column = ft.Column(spacing=6)
@@ -701,7 +955,13 @@ def main(page: ft.Page):
                         controls=[
                             ft.Text(daily["time"][i], weight=ft.FontWeight.BOLD),
                             ft.Text(
-                                f"Min {round(day_min)}{unit_sym} / Máx {round(daily['temperature_2m_max'][i])}{unit_sym}"
+                                tr(
+                                    l,
+                                    "min_max",
+                                    min=round(day_min),
+                                    unit=unit_sym,
+                                    max=round(daily["temperature_2m_max"][i]),
+                                )
                             ),
                             ft.Text(f"{day_icon} {daily['precipitation_sum'][i]} mm"),
                         ],
@@ -712,79 +972,94 @@ def main(page: ft.Page):
         clock_label = get_city_clock_label(city["lat"], city["lon"])
         title_text = f"{city['name']} - {clock_label}" if clock_label else city["name"]
 
-        page.views.append(
-            ft.View(
-                route=f"/details/{city['name']}",
-                controls=[
-                    ft.AppBar(
-                        title=ft.Text(title_text),
-                        leading=ft.IconButton(
-                            ft.Icons.ARROW_BACK,
-                            on_click=lambda e: (page.views.pop(), render_cities(), page.update()),
+        view = ft.View(
+            route=f"/details/{city['name']}",
+            controls=[
+                ft.AppBar(
+                    title=ft.Text(title_text),
+                    leading=ft.IconButton(
+                        ft.Icons.ARROW_BACK,
+                        on_click=lambda e: (
+                            state.update({"selected_city": None}),
+                            page.views.pop(),
+                            render_cities(),
+                            page.update(),
                         ),
-                        actions=[
-                            ft.TextButton(
-                                content=f"Trocar para {'°F' if unit == 'celsius' else '°C'}",
-                                on_click=toggle_unit,
-                            )
-                        ],
                     ),
-                    ft.ListView(
-                        expand=True,
-                        padding=16,
-                        spacing=12,
-                        controls=[
-                            ft.Row(
-                                spacing=12,
-                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                                controls=[
-                                    ft.Text(icon_str, size=48),
-                                    ft.Text(f"{round(cur['temperature_2m'])}{unit_sym}", size=48, weight=ft.FontWeight.BOLD),
-                                ],
-                            ),
-                            ft.Text(f"Sensação térmica: {round(cur['apparent_temperature'])}{unit_sym}", size=16),
-                            ft.Row(
-                                spacing=16,
-                                wrap=True,
-                                controls=[
-                                    ft.Text(f"💧 Chuva: {cur['precipitation']} mm"),
-                                    ft.Text(f"❄️ Neve: {cur['snowfall']} cm"),
-                                    ft.Text(f"💨 Vento: {cur['wind_speed_10m']} {wind_sym}"),
-                                ],
-                            ),
-                            ft.Row(
-                                spacing=16,
-                                wrap=True,
-                                controls=[
-                                    ft.Text(f"💦 Umidade: {cur.get('relative_humidity_2m', '--')}%"),
-                                    ft.Text(
-                                        f"🌡️ Pressão: {round(cur['surface_pressure'])} hPa"
-                                        if cur.get("surface_pressure") is not None
-                                        else "🌡️ Pressão: -- hPa"
-                                    ),
-                                ],
-                            ),
-                            sun_card,
-                            air_card,
-                            *marine_controls,
-                            ft.Container(
-                                padding=12,
-                                border_radius=10,
-                                bgcolor=ft.Colors.BLUE_GREY_900,
-                                content=ft.Text(f"“{quote}”", italic=True, size=15),
-                            ),
-                            ft.Divider(),
-                            ft.Text("Previsão para os próximos 10 dias", size=18, weight=ft.FontWeight.BOLD),
-                            days_column,
-                        ],
-                    ),
-                ],
-            )
+                    actions=[
+                        ft.TextButton(
+                            content=tr(l, "switch_unit", unit="°F" if unit == "celsius" else "°C"),
+                            on_click=toggle_unit,
+                        )
+                    ],
+                ),
+                ft.ListView(
+                    expand=True,
+                    padding=16,
+                    spacing=12,
+                    controls=[
+                        ft.Row(
+                            spacing=12,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                            controls=[
+                                ft.Text(icon_str, size=48),
+                                ft.Text(
+                                    f"{round(cur['temperature_2m'])}{unit_sym}",
+                                    size=48,
+                                    weight=ft.FontWeight.BOLD,
+                                ),
+                            ],
+                        ),
+                        ft.Text(
+                            tr(l, "feels_like", temp=round(cur["apparent_temperature"]), unit=unit_sym),
+                            size=16,
+                        ),
+                        ft.Row(
+                            spacing=16,
+                            wrap=True,
+                            controls=[
+                                ft.Text(f"💧 {tr(l, 'rain')}: {cur['precipitation']} mm"),
+                                ft.Text(f"❄️ {tr(l, 'snow')}: {cur['snowfall']} cm"),
+                                ft.Text(f"💨 {tr(l, 'wind')}: {cur['wind_speed_10m']} {wind_sym}"),
+                            ],
+                        ),
+                        ft.Row(
+                            spacing=16,
+                            wrap=True,
+                            controls=[
+                                ft.Text(f"💦 {tr(l, 'humidity')}: {cur.get('relative_humidity_2m', '--')}%"),
+                                ft.Text(
+                                    f"🌡️ {tr(l, 'pressure')}: {round(cur['surface_pressure'])} hPa"
+                                    if cur.get("surface_pressure") is not None
+                                    else f"🌡️ {tr(l, 'pressure_na')}"
+                                ),
+                            ],
+                        ),
+                        sun_card,
+                        air_card,
+                        *marine_controls,
+                        ft.Container(
+                            padding=12,
+                            border_radius=10,
+                            bgcolor=ft.Colors.BLUE_GREY_900,
+                            content=ft.Text(f"“{quote}”", italic=True, size=15),
+                        ),
+                        ft.Divider(),
+                        ft.Text(tr(l, "forecast_10d"), size=18, weight=ft.FontWeight.BOLD),
+                        days_column,
+                    ],
+                ),
+            ],
         )
+
+        if replace_top and page.views:
+            page.views[-1] = view
+        else:
+            page.views.append(view)
         page.update()
 
     search_results = ft.ListView(height=240, spacing=2)
-    search_status = ft.Text("Digite pelo menos 2 letras...", size=12, color=ft.Colors.GREY_400)
+    search_status = ft.Text(tr(lang(), "search_min_chars"), size=12, color=ft.Colors.GREY_400)
     search_tiles = []
 
     def select_search_item(item, tile):
@@ -792,11 +1067,12 @@ def main(page: ft.Page):
         for t in search_tiles:
             t.bgcolor = ft.Colors.BLUE_GREY_800 if t is tile else None
         confirm_add_btn.disabled = False
-        search_status.value = f"Selecionado: {item['display']}"
+        search_status.value = tr(lang(), "search_selected", display=item["display"])
         page.update()
         threading.Thread(target=prefetch_summary, args=(item,), daemon=True).start()
 
     def render_search_results(found, query, is_partial=False):
+        l = lang()
         search_results.controls.clear()
         search_tiles.clear()
         selected_search_item["data"] = None
@@ -804,13 +1080,13 @@ def main(page: ft.Page):
 
         if not found:
             search_status.value = (
-                "Buscando na Grande SP e no mundo..."
+                tr(l, "search_partial_empty")
                 if is_partial
-                else f"Nenhum local encontrado para '{query}'."
+                else tr(l, "search_none", query=query)
             )
         else:
-            suffix = " (buscando mais opções...)" if is_partial else " Clique para selecionar:"
-            search_status.value = f"{len(found)} opção(ões) encontrada(s).{suffix}"
+            suffix = tr(l, "search_partial_suffix") if is_partial else tr(l, "search_ready_suffix")
+            search_status.value = tr(l, "search_count", count=len(found), suffix=suffix)
             for item in found:
                 tile = ft.ListTile(
                     leading=ft.Icon(ft.Icons.LOCATION_ON_OUTLINED, size=20),
@@ -836,7 +1112,7 @@ def main(page: ft.Page):
             render_search_results(found, query, is_partial=False)
         except Exception as err:
             if req_id == search_seq["id"]:
-                search_status.value = f"Erro ao buscar: {err}"
+                search_status.value = tr(lang(), "search_error", err=err)
                 page.update()
 
     def on_search_change(e):
@@ -854,7 +1130,7 @@ def main(page: ft.Page):
         if len(query) < 2:
             search_results.controls.clear()
             search_tiles.clear()
-            search_status.value = "Digite pelo menos 2 letras..."
+            search_status.value = tr(lang(), "search_min_chars")
             page.update()
             return
 
@@ -871,8 +1147,8 @@ def main(page: ft.Page):
         timer.start()
 
     search_input = ft.TextField(
-        label="Digite cidade ou bairro",
-        hint_text="Ex: Parelheiros, Alphaville, Santi...",
+        label=tr(lang(), "search_label"),
+        hint_text=tr(lang(), "search_hint"),
         autofocus=True,
         on_change=on_search_change,
     )
@@ -925,14 +1201,16 @@ def main(page: ft.Page):
         page.update()
 
     confirm_add_btn = ft.Button(
-        "Adicionar",
+        tr(lang(), "add_btn"),
         icon=ft.Icons.ADD,
         disabled=True,
         on_click=confirm_add_city,
     )
+    cancel_add_btn = ft.TextButton(content=tr(lang(), "cancel_btn"), on_click=close_dialog)
+    dialog_title = ft.Text(tr(lang(), "add_city_dialog_title"))
 
     dialog = ft.AlertDialog(
-        title=ft.Text("Adicionar Cidade"),
+        title=dialog_title,
         content=ft.Container(
             width=360,
             content=ft.Column(
@@ -946,7 +1224,7 @@ def main(page: ft.Page):
             ),
         ),
         actions=[
-            ft.TextButton(content="Cancelar", on_click=close_dialog),
+            cancel_add_btn,
             confirm_add_btn,
         ],
     )
@@ -961,9 +1239,19 @@ def main(page: ft.Page):
         search_tiles.clear()
         selected_search_item["data"] = None
         confirm_add_btn.disabled = True
-        search_status.value = "Digite pelo menos 2 letras..."
+        search_status.value = tr(lang(), "search_min_chars")
         dialog.open = True
         page.update()
+
+    tab_cities = ft.Tab(label=tr(lang(), "tab_cities"), icon=ft.Icons.CLOUD)
+    tab_globe = ft.Tab(label=tr(lang(), "tab_globe"), icon=ft.Icons.PUBLIC)
+    globe_title_text = ft.Text(tr(lang(), "globe_title"), size=20, weight=ft.FontWeight.BOLD)
+    globe_desc_text = ft.Text(tr(lang(), "globe_desc"), text_align=ft.TextAlign.CENTER)
+    globe_open_btn = ft.Button(
+        tr(lang(), "globe_open"),
+        icon=ft.Icons.OPEN_IN_BROWSER,
+        url="/globe_view.html",
+    )
 
     tabs = ft.Tabs(
         selected_index=0,
@@ -973,12 +1261,7 @@ def main(page: ft.Page):
         content=ft.Column(
             expand=True,
             controls=[
-                ft.TabBar(
-                    tabs=[
-                        ft.Tab(label="Cidades", icon=ft.Icons.CLOUD),
-                        ft.Tab(label="Globo 3D", icon=ft.Icons.PUBLIC),
-                    ]
-                ),
+                ft.TabBar(tabs=[tab_cities, tab_globe]),
                 ft.TabBarView(
                     expand=True,
                     controls=[
@@ -992,16 +1275,9 @@ def main(page: ft.Page):
                                 spacing=16,
                                 controls=[
                                     ft.Icon(ft.Icons.PUBLIC, size=80, color=ft.Colors.CYAN_300),
-                                    ft.Text("Globo Terrestre Interativo", size=20, weight=ft.FontWeight.BOLD),
-                                    ft.Text(
-                                        "Os pins com as temperaturas atualizam automaticamente quando você adiciona ou remove cidades.",
-                                        text_align=ft.TextAlign.CENTER,
-                                    ),
-                                    ft.Button(
-                                        "Abrir Globo 3D",
-                                        icon=ft.Icons.OPEN_IN_BROWSER,
-                                        url="/globe_view.html",
-                                    ),
+                                    globe_title_text,
+                                    globe_desc_text,
+                                    globe_open_btn,
                                     globe_status,
                                 ],
                             ),
@@ -1014,13 +1290,14 @@ def main(page: ft.Page):
 
     refresh_icon_btn = ft.IconButton(
         icon=ft.Icons.REFRESH,
-        tooltip="Atualizar previsões",
+        tooltip=tr(lang(), "refresh_tooltip"),
         icon_color=ft.Colors.GREY_300,
         on_click=refresh_cities_now,
     )
 
+    add_city_label = ft.Text(tr(lang(), "add_city"), size=10, weight=ft.FontWeight.W_500)
     add_city_button = ft.Container(
-        padding=ft.Padding.only(right=12, top=2, bottom=2),
+        padding=ft.Padding.only(right=8, top=2, bottom=2),
         on_click=open_search,
         ink=True,
         border_radius=8,
@@ -1030,15 +1307,73 @@ def main(page: ft.Page):
             horizontal_alignment=ft.CrossAxisAlignment.CENTER,
             controls=[
                 ft.Icon(ft.Icons.ADD, size=24),
-                ft.Text("Adicionar Cidade", size=10, weight=ft.FontWeight.W_500),
+                add_city_label,
             ],
         ),
     )
 
+    def apply_language_ui():
+        l = lang()
+        page.title = tr(l, "page_title")
+        appbar_title_text.value = tr(l, "appbar_title")
+        refresh_icon_btn.tooltip = tr(l, "refresh_tooltip")
+        add_city_label.value = tr(l, "add_city")
+
+        tab_cities.label = tr(l, "tab_cities")
+        tab_globe.label = tr(l, "tab_globe")
+        globe_title_text.value = tr(l, "globe_title")
+        globe_desc_text.value = tr(l, "globe_desc")
+        globe_open_btn.text = tr(l, "globe_open")
+
+        dialog_title.value = tr(l, "add_city_dialog_title")
+        confirm_add_btn.text = tr(l, "add_btn")
+        cancel_add_btn.content = tr(l, "cancel_btn")
+        search_input.label = tr(l, "search_label")
+        search_input.hint_text = tr(l, "search_hint")
+        if not search_results.controls:
+            search_status.value = tr(l, "search_min_chars")
+
+        render_cities()
+        if state["selected_city"] is not None and len(page.views) > 1:
+            render_details_view(state["selected_city"], replace_top=True)
+        else:
+            page.update()
+
+    def on_language_change(e):
+        chosen = lang_dropdown.value
+        if chosen in I18N and chosen != state["lang"]:
+            state["lang"] = chosen
+            apply_language_ui()
+
+    lang_dropdown = ft.Dropdown(
+        value="pt",
+        width=92,
+        dense=True,
+        text_size=12,
+        content_padding=ft.Padding.only(left=8, right=4, top=4, bottom=4),
+        border_radius=8,
+        options=[
+            ft.dropdown.Option("pt", "PT"),
+            ft.dropdown.Option("en", "EN"),
+            ft.dropdown.Option("es", "ES"),
+            ft.dropdown.Option("fr", "FR"),
+        ],
+        on_select=on_language_change,
+    )
+
+    appbar_title_text = ft.Text(tr(lang(), "appbar_title"))
     page.appbar = ft.AppBar(
-        title=ft.Text("Previsão do Tempo"),
+        title=appbar_title_text,
         toolbar_height=64,
-        actions=[refresh_icon_btn, add_city_button],
+        actions=[
+            refresh_icon_btn,
+            add_city_button,
+            ft.Container(
+                padding=ft.Padding.only(right=10),
+                alignment=ft.Alignment.CENTER,
+                content=lang_dropdown,
+            ),
+        ],
     )
     page.add(tabs)
     render_cities()
