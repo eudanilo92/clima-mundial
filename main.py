@@ -1307,15 +1307,47 @@ def main(page: ft.Page):
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def build_moon_animation_panel(
+    def build_moon_only_panel(cursor: datetime, panel_height: float = 310) -> ft.Container:
+        """Painel central com SOMENTE a animação da lua nas mesmas proporções do calendário."""
+        sel_emoji, _ = _compute_moon_phase(cursor)
+        illum_pct = _compute_moon_illumination_pct(cursor)
+        glow_color = ft.Colors.with_opacity(
+            0.22, ft.Colors.AMBER_200 if illum_pct >= 50 else ft.Colors.INDIGO_200
+        )
+
+        moon_anim = ft.Container(
+            width=128,
+            height=128,
+            border_radius=64,
+            bgcolor=glow_color,
+            alignment=ft.Alignment.CENTER,
+            scale=1.0,
+            opacity=1.0,
+            animate_scale=ft.Animation(320, ft.AnimationCurve.EASE_OUT_BACK),
+            animate_opacity=ft.Animation(240, ft.AnimationCurve.EASE_OUT),
+            content=ft.Text(sel_emoji, size=82),
+        )
+
+        return ft.Container(
+            width=268,
+            height=panel_height,
+            padding=ft.Padding.only(left=10, right=10, top=12, bottom=12),
+            border_radius=10,
+            bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
+            alignment=ft.Alignment.CENTER,
+            content=moon_anim,
+        )
+
+    def build_moon_details_panel(
         city,
         cursor: datetime,
         l: str,
         fallback_rise: str,
         fallback_set: str,
         on_advance,
+        panel_height: float = 310,
     ) -> ft.Container:
-        """Painel direito com animação da fase lunar, iluminação e nascente/poente do dia selecionado."""
+        """Painel direito com fase, iluminação e horários de nascente/poente do dia selecionado."""
         sel_emoji, sel_key = _compute_moon_phase(cursor)
         illum_pct = _compute_moon_illumination_pct(cursor)
         sel_date_str = cursor.strftime("%d/%m/%Y")
@@ -1323,24 +1355,9 @@ def main(page: ft.Page):
             city["lat"], city["lon"], cursor, fallback_rise, fallback_set
         )
 
-        glow_color = ft.Colors.with_opacity(
-            0.24, ft.Colors.AMBER_200 if illum_pct >= 50 else ft.Colors.INDIGO_200
-        )
-        moon_anim_circle = ft.Container(
-            width=92,
-            height=92,
-            border_radius=46,
-            bgcolor=glow_color,
-            alignment=ft.Alignment.CENTER,
-            scale=1.0,
-            opacity=1.0,
-            animate_scale=ft.Animation(300, ft.AnimationCurve.EASE_OUT_BACK),
-            animate_opacity=ft.Animation(220, ft.AnimationCurve.EASE_OUT),
-            content=ft.Text(sel_emoji, size=54),
-        )
-
         return ft.Container(
-            expand=True,
+            width=220,
+            height=panel_height,
             padding=ft.Padding.only(left=14, right=14, top=14, bottom=14),
             border_radius=10,
             bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
@@ -1351,9 +1368,8 @@ def main(page: ft.Page):
                 alignment=ft.MainAxisAlignment.CENTER,
                 controls=[
                     ft.Text(sel_date_str, size=13, weight=ft.FontWeight.BOLD, color=ft.Colors.GREY_200),
-                    moon_anim_circle,
                     ft.Text(
-                        tr(l, sel_key),
+                        f"{sel_emoji} {tr(l, sel_key)}",
                         size=15,
                         weight=ft.FontWeight.BOLD,
                         text_align=ft.TextAlign.CENTER,
@@ -1405,7 +1421,7 @@ def main(page: ft.Page):
         on_advance,
         on_select_day,
     ) -> ft.Container:
-        """Calendário lunar à esquerda e animação + nascente/poente à direita."""
+        """Calendário à esquerda, animação (somente a lua) no meio e horários à direita."""
         cursor = state["moon_cursor_utc"]
         year, month = cursor.year, cursor.month
         cal = calendar.Calendar(firstweekday=6)
@@ -1467,13 +1483,16 @@ def main(page: ft.Page):
                 )
             )
 
+        panel_height = float(max(300, 88 + len(week_rows) * 40))
+
         calendar_left = ft.Container(
             width=268,
+            height=panel_height,
             padding=ft.Padding.only(left=10, right=10, top=12, bottom=12),
             border_radius=10,
             bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
             content=ft.Column(
-                spacing=6,
+                spacing=4,
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                 controls=[
                     ft.Text(
@@ -1493,8 +1512,9 @@ def main(page: ft.Page):
             ),
         )
 
-        right_panel = build_moon_animation_panel(
-            city, cursor, l, fallback_rise, fallback_set, on_advance
+        center_moon_only = build_moon_only_panel(cursor, panel_height=panel_height)
+        right_details = build_moon_details_panel(
+            city, cursor, l, fallback_rise, fallback_set, on_advance, panel_height=panel_height
         )
 
         return ft.Container(
@@ -1505,7 +1525,8 @@ def main(page: ft.Page):
                 scroll=ft.ScrollMode.AUTO,
                 controls=[
                     calendar_left,
-                    ft.Container(width=230, content=right_panel),
+                    center_moon_only,
+                    right_details,
                 ],
             ),
         )
