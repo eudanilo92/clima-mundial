@@ -33,6 +33,7 @@ except Exception:
 CITIES_FILE = Path(__file__).parent / "cities.json"
 _TZ_CACHE = {}
 _EXTRAS_CACHE = {}
+_HOURLY_CACHE = {}
 
 I18N = {
     "pt": {
@@ -130,6 +131,9 @@ I18N = {
         "surf_condition": "Condição para surfe: {status}",
         "forecast_10d": "Previsão para os próximos 10 dias",
         "min_max": "Min {min}{unit} / Máx {max}{unit}",
+        "expand_day_tooltip": "Ver previsão por hora",
+        "collapse_day_tooltip": "Ocultar previsão por hora",
+        "hourly_unavailable": "Previsão horária indisponível para este dia.",
     },
     "en": {
         "page_title": "World Weather",
@@ -226,6 +230,9 @@ I18N = {
         "surf_condition": "Surf conditions: {status}",
         "forecast_10d": "10-day forecast",
         "min_max": "Min {min}{unit} / Max {max}{unit}",
+        "expand_day_tooltip": "Show hourly forecast",
+        "collapse_day_tooltip": "Hide hourly forecast",
+        "hourly_unavailable": "Hourly forecast unavailable for this day.",
     },
     "es": {
         "page_title": "Clima Mundial",
@@ -322,6 +329,9 @@ I18N = {
         "surf_condition": "Condición para surf: {status}",
         "forecast_10d": "Pronóstico para los próximos 10 días",
         "min_max": "Mín {min}{unit} / Máx {max}{unit}",
+        "expand_day_tooltip": "Ver pronóstico por hora",
+        "collapse_day_tooltip": "Ocultar pronóstico por hora",
+        "hourly_unavailable": "Pronóstico horario no disponible para este día.",
     },
     "fr": {
         "page_title": "Météo Mondiale",
@@ -418,6 +428,9 @@ I18N = {
         "surf_condition": "Conditions de surf : {status}",
         "forecast_10d": "Prévisions sur 10 jours",
         "min_max": "Min {min}{unit} / Max {max}{unit}",
+        "expand_day_tooltip": "Afficher les prévisions horaires",
+        "collapse_day_tooltip": "Masquer les prévisions horaires",
+        "hourly_unavailable": "Prévisions horaires indisponibles pour ce jour.",
     },
 }
 
@@ -701,6 +714,54 @@ def get_weather_extras(lat: float, lon: float, is_coastal: bool) -> dict:
     return extras
 
 
+def get_hourly_forecast_for_day(lat: float, lon: float, day_str: str, unit: str) -> list[dict]:
+    """Retorna lista de entradas horárias para o dia YYYY-MM-DD na unidade selecionada."""
+    cache_key = (round(float(lat), 2), round(float(lon), 2), unit)
+    by_day = _HOURLY_CACHE.get(cache_key)
+    if by_day is None:
+        by_day = {}
+        try:
+            resp = requests.get(
+                "https://api.open-meteo.com/v1/forecast",
+                params={
+                    "latitude": lat,
+                    "longitude": lon,
+                    "hourly": "temperature_2m,weather_code,precipitation,wind_speed_10m,is_day",
+                    "temperature_unit": "fahrenheit" if unit == "fahrenheit" else "celsius",
+                    "wind_speed_unit": "mph" if unit == "fahrenheit" else "kmh",
+                    "timezone": "auto",
+                    "forecast_days": 10,
+                },
+                timeout=7,
+            )
+            if resp.ok:
+                hourly = resp.json().get("hourly") or {}
+                times = hourly.get("time") or []
+                temps = hourly.get("temperature_2m") or []
+                codes = hourly.get("weather_code") or []
+                precs = hourly.get("precipitation") or []
+                winds = hourly.get("wind_speed_10m") or []
+                is_days = hourly.get("is_day") or []
+
+                for i, t in enumerate(times):
+                    if not isinstance(t, str) or "T" not in t:
+                        continue
+                    d_part, hm_part = t.split("T", 1)
+                    entry = {
+                        "time": hm_part[:5],
+                        "temp": temps[i] if i < len(temps) else None,
+                        "code": codes[i] if i < len(codes) else 0,
+                        "precip": precs[i] if i < len(precs) else 0.0,
+                        "wind": winds[i] if i < len(winds) else None,
+                        "is_day": is_days[i] if i < len(is_days) else 1,
+                    }
+                    by_day.setdefault(d_part, []).append(entry)
+        except Exception:
+            pass
+        _HOURLY_CACHE[cache_key] = by_day
+    return by_day.get(day_str, [])
+
+
 def build_weather_alerts(city, cur_c: dict, extras: dict, lang: str) -> list[tuple[str, ft.Color]]:
     """Retorna lista de (mensagem, cor_fundo) para alertas/possibilidades meteorológicas."""
     alerts: list[tuple[str, ft.Color]] = []
@@ -832,6 +893,7 @@ def main(page: ft.Page):
         "refreshing": False,
         "moon_calendar_open": False,
         "moon_cursor_utc": datetime.now(timezone.utc),
+        "expanded_days": set(),
     }
     search_timer = {"handle": None}
     search_seq = {"id": 0}
@@ -878,6 +940,7 @@ def main(page: ft.Page):
         state["selected_city"] = city
         state["moon_calendar_open"] = False
         state["moon_cursor_utc"] = datetime.now(timezone.utc)
+        state["expanded_days"] = set()
         render_details_view(city)
 
     def remove_city(city):
@@ -1159,6 +1222,7 @@ def main(page: ft.Page):
             try:
                 prefetch_cache.clear()
                 _EXTRAS_CACHE.clear()
+                _HOURLY_CACHE.clear()
                 render_cities()
                 now_str = datetime.now().strftime("%H:%M:%S")
                 show_toast(tr(lang(), "updated_at", time=now_str))
@@ -1175,7 +1239,7 @@ def main(page: ft.Page):
         """Constrói o calendário lunar centralizado abaixo da linha da Fase da Lua."""
         cursor = state["moon_cursor_utc"]
         year, month = cursor.year, cursor.month
-        cal = calendar.Calendar(firstweekday=6)  # Domingo primeiro
+        cal = calendar.Calendar(firstweekday=6)
         weeks = cal.monthdayscalendar(year, month)
         weekdays = I18N.get(l, I18N["pt"]).get("weekdays", ["D", "S", "T", "Q", "Q", "S", "S"])
 
@@ -1582,33 +1646,110 @@ def main(page: ft.Page):
             state["unit"] = "fahrenheit" if state["unit"] == "celsius" else "celsius"
             render_details_view(city, replace_top=True)
 
+        def toggle_day_expansion(day_str: str):
+            expanded = state["expanded_days"]
+            if day_str in expanded:
+                expanded.remove(day_str)
+            else:
+                expanded.add(day_str)
+            render_details_view(city, replace_top=True)
+
         daily_codes = daily.get("weather_code", [])
         days_column = ft.Column(spacing=6)
         for i in range(len(daily["time"])):
+            day_str = daily["time"][i]
             day_code = daily_codes[i] if i < len(daily_codes) else 0
             day_min = daily["temperature_2m_min"][i]
             day_icon = get_weather_icon(day_code, is_day=1, temp=day_min, unit=unit)
-            days_column.controls.append(
-                ft.Container(
-                    padding=8,
-                    border_radius=8,
-                    bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
-                    content=ft.Row(
-                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            is_expanded = day_str in state["expanded_days"]
+
+            day_row = ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    ft.Text(day_str, weight=ft.FontWeight.BOLD),
+                    ft.Text(
+                        tr(
+                            l,
+                            "min_max",
+                            min=round(day_min),
+                            unit=unit_sym,
+                            max=round(daily["temperature_2m_max"][i]),
+                        )
+                    ),
+                    ft.Row(
+                        spacing=4,
+                        tight=True,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
                         controls=[
-                            ft.Text(daily["time"][i], weight=ft.FontWeight.BOLD),
-                            ft.Text(
-                                tr(
-                                    l,
-                                    "min_max",
-                                    min=round(day_min),
-                                    unit=unit_sym,
-                                    max=round(daily["temperature_2m_max"][i]),
-                                )
-                            ),
                             ft.Text(f"{day_icon} {daily['precipitation_sum'][i]} mm"),
+                            ft.IconButton(
+                                icon=ft.Icons.EXPAND_LESS if is_expanded else ft.Icons.EXPAND_MORE,
+                                tooltip=tr(l, "collapse_day_tooltip" if is_expanded else "expand_day_tooltip"),
+                                on_click=lambda e, d=day_str: toggle_day_expansion(d),
+                            ),
                         ],
                     ),
+                ],
+            )
+
+            day_controls = [day_row]
+            if is_expanded:
+                hourly_entries = get_hourly_forecast_for_day(city["lat"], city["lon"], day_str, unit)
+                if hourly_entries:
+                    hour_cards = []
+                    for entry in hourly_entries:
+                        h_temp = "--" if entry["temp"] is None else f"{round(entry['temp'])}{unit_sym}"
+                        h_icon = get_weather_icon(
+                            entry["code"],
+                            is_day=entry["is_day"],
+                            temp=entry["temp"] if entry["temp"] is not None else 20,
+                            unit=unit,
+                        )
+                        h_precip = float(entry["precip"] or 0.0)
+                        hour_cards.append(
+                            ft.Container(
+                                width=78,
+                                padding=ft.Padding.only(left=6, right=6, top=8, bottom=8),
+                                border_radius=8,
+                                bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
+                                content=ft.Column(
+                                    spacing=3,
+                                    tight=True,
+                                    horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                                    controls=[
+                                        ft.Text(entry["time"], size=11, weight=ft.FontWeight.W_600),
+                                        ft.Text(h_icon, size=18),
+                                        ft.Text(h_temp, size=13, weight=ft.FontWeight.BOLD),
+                                        ft.Text(f"💧 {h_precip:.1f}", size=10, color=ft.Colors.CYAN_200),
+                                    ],
+                                ),
+                            )
+                        )
+                    day_controls.append(
+                        ft.Container(
+                            margin=ft.Margin.only(top=6),
+                            content=ft.Row(
+                                scroll=ft.ScrollMode.AUTO,
+                                spacing=6,
+                                controls=hour_cards,
+                            ),
+                        )
+                    )
+                else:
+                    day_controls.append(
+                        ft.Container(
+                            margin=ft.Margin.only(top=6),
+                            content=ft.Text(tr(l, "hourly_unavailable"), size=12, color=ft.Colors.GREY_400),
+                        )
+                    )
+
+            days_column.controls.append(
+                ft.Container(
+                    padding=ft.Padding.only(left=10, right=4, top=4, bottom=8),
+                    border_radius=8,
+                    bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+                    content=ft.Column(spacing=0, controls=day_controls),
                 )
             )
 
@@ -1623,7 +1764,7 @@ def main(page: ft.Page):
                     leading=ft.IconButton(
                         ft.Icons.ARROW_BACK,
                         on_click=lambda e: (
-                            state.update({"selected_city": None, "moon_calendar_open": False}),
+                            state.update({"selected_city": None, "moon_calendar_open": False, "expanded_days": set()}),
                             page.views.pop(),
                             render_cities(),
                             page.update(),
