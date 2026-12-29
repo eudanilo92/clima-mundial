@@ -1245,7 +1245,7 @@ def main(page: ft.Page):
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def build_moon_calendar_panel(city, l: str) -> ft.Container:
+    def build_moon_calendar_panel(l: str, on_advance) -> ft.Container:
         """Constrói o calendário lunar centralizado abaixo da linha da Fase da Lua."""
         cursor = state["moon_cursor_utc"]
         year, month = cursor.year, cursor.month
@@ -1255,10 +1255,6 @@ def main(page: ft.Page):
 
         sel_emoji, sel_key = _compute_moon_phase(cursor)
         sel_date_str = cursor.strftime("%d/%m/%Y")
-
-        def advance_to_next_phase(e):
-            state["moon_cursor_utc"] = _find_next_phase_date(state["moon_cursor_utc"])
-            render_details_view(city, replace_top=True)
 
         header_row = ft.Row(
             alignment=ft.MainAxisAlignment.CENTER,
@@ -1291,7 +1287,7 @@ def main(page: ft.Page):
                             ink=True,
                             bgcolor=ft.Colors.INDIGO_700 if is_selected else ft.Colors.SURFACE_CONTAINER_LOW,
                             alignment=ft.Alignment.CENTER,
-                            on_click=advance_to_next_phase,
+                            on_click=on_advance,
                             content=ft.Column(
                                 spacing=0,
                                 tight=True,
@@ -1347,7 +1343,7 @@ def main(page: ft.Page):
                     ft.Button(
                         tr(l, "moon_next_phase_btn"),
                         icon=ft.Icons.ARROW_FORWARD,
-                        on_click=advance_to_next_phase,
+                        on_click=on_advance,
                     ),
                 ],
             ),
@@ -1439,73 +1435,90 @@ def main(page: ft.Page):
             ),
         )
 
-        def toggle_moon_calendar(e):
-            state["moon_calendar_open"] = not state["moon_calendar_open"]
-            render_details_view(city, replace_top=True)
-
         moon_emoji, moon_key = _compute_moon_phase(datetime.now(timezone.utc))
         is_moon_open = bool(state["moon_calendar_open"])
-        moon_controls = [
-            ft.Row(
-                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                controls=[
-                    ft.Row(
-                        spacing=10,
-                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                        controls=[
-                            ft.Text(moon_emoji, size=30),
-                            ft.Column(
-                                spacing=1,
-                                tight=True,
-                                controls=[
-                                    ft.Text(tr(l, "moon_title"), size=12, color=ft.Colors.GREY_300),
-                                    ft.Text(tr(l, moon_key), size=15, weight=ft.FontWeight.W_600),
-                                ],
-                            ),
-                        ],
-                    ),
-                    ft.Row(
-                        spacing=10,
-                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                        controls=[
-                            ft.Column(
-                                spacing=1,
-                                tight=True,
-                                horizontal_alignment=ft.CrossAxisAlignment.END,
-                                controls=[
-                                    ft.Text(f"🌙↑ {tr(l, 'moonrise')}", size=11, color=ft.Colors.GREY_300),
-                                    ft.Text(extras.get("moonrise", "--:--"), size=14, weight=ft.FontWeight.W_600),
-                                ],
-                            ),
-                            ft.Column(
-                                spacing=1,
-                                tight=True,
-                                horizontal_alignment=ft.CrossAxisAlignment.END,
-                                controls=[
-                                    ft.Text(f"🌙↓ {tr(l, 'moonset')}", size=11, color=ft.Colors.GREY_300),
-                                    ft.Text(extras.get("moonset", "--:--"), size=14, weight=ft.FontWeight.W_600),
-                                ],
-                            ),
-                            ft.IconButton(
-                                icon=ft.Icons.EXPAND_LESS if is_moon_open else ft.Icons.EXPAND_MORE,
-                                tooltip=tr(l, "moon_collapse_tooltip" if is_moon_open else "moon_expand_tooltip"),
-                                on_click=toggle_moon_calendar,
-                            ),
-                        ],
-                    ),
-                ],
-            )
-        ]
-        if is_moon_open:
-            moon_controls.append(build_moon_calendar_panel(city, l))
+        moon_expand_btn = ft.IconButton(
+            icon=ft.Icons.EXPAND_LESS if is_moon_open else ft.Icons.EXPAND_MORE,
+            tooltip=tr(l, "moon_collapse_tooltip" if is_moon_open else "moon_expand_tooltip"),
+        )
+        moon_calendar_slot = ft.Container()
 
         moon_card = ft.Container(
             padding=ft.Padding.only(left=12, right=12, top=10, bottom=10),
             border_radius=10,
             bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
-            content=ft.Column(spacing=0, controls=moon_controls),
+            content=ft.Column(
+                spacing=0,
+                controls=[
+                    ft.Row(
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[
+                            ft.Row(
+                                spacing=10,
+                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                controls=[
+                                    ft.Text(moon_emoji, size=30),
+                                    ft.Column(
+                                        spacing=1,
+                                        tight=True,
+                                        controls=[
+                                            ft.Text(tr(l, "moon_title"), size=12, color=ft.Colors.GREY_300),
+                                            ft.Text(tr(l, moon_key), size=15, weight=ft.FontWeight.W_600),
+                                        ],
+                                    ),
+                                ],
+                            ),
+                            ft.Row(
+                                spacing=10,
+                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                controls=[
+                                    ft.Column(
+                                        spacing=1,
+                                        tight=True,
+                                        horizontal_alignment=ft.CrossAxisAlignment.END,
+                                        controls=[
+                                            ft.Text(f"🌙↑ {tr(l, 'moonrise')}", size=11, color=ft.Colors.GREY_300),
+                                            ft.Text(extras.get("moonrise", "--:--"), size=14, weight=ft.FontWeight.W_600),
+                                        ],
+                                    ),
+                                    ft.Column(
+                                        spacing=1,
+                                        tight=True,
+                                        horizontal_alignment=ft.CrossAxisAlignment.END,
+                                        controls=[
+                                            ft.Text(f"🌙↓ {tr(l, 'moonset')}", size=11, color=ft.Colors.GREY_300),
+                                            ft.Text(extras.get("moonset", "--:--"), size=14, weight=ft.FontWeight.W_600),
+                                        ],
+                                    ),
+                                    moon_expand_btn,
+                                ],
+                            ),
+                        ],
+                    ),
+                    moon_calendar_slot,
+                ],
+            ),
         )
+
+        def advance_moon_phase(e):
+            state["moon_cursor_utc"] = _find_next_phase_date(state["moon_cursor_utc"])
+            moon_calendar_slot.content = build_moon_calendar_panel(l, advance_moon_phase)
+            moon_calendar_slot.update()
+
+        if is_moon_open:
+            moon_calendar_slot.content = build_moon_calendar_panel(l, advance_moon_phase)
+
+        def toggle_moon_calendar(e):
+            state["moon_calendar_open"] = not state["moon_calendar_open"]
+            now_open = bool(state["moon_calendar_open"])
+            moon_expand_btn.icon = ft.Icons.EXPAND_LESS if now_open else ft.Icons.EXPAND_MORE
+            moon_expand_btn.tooltip = tr(l, "moon_collapse_tooltip" if now_open else "moon_expand_tooltip")
+            moon_calendar_slot.content = build_moon_calendar_panel(l, advance_moon_phase) if now_open else None
+            # Atualiza apenas o card da lua — mantém a posição de rolagem da página intacta
+            moon_card.update()
+
+        moon_expand_btn.on_click = toggle_moon_calendar
 
         wind_dir_from = extras.get("wind_dir_from")
         if wind_dir_from is not None:
