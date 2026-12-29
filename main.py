@@ -1,12 +1,15 @@
 import json
 import os
 import threading
+from datetime import datetime
 from pathlib import Path
 import flet as ft
 from weather_api import (
     DEFAULT_CITIES,
+    detect_coastal,
     get_current_summary_fast,
     get_marine_tide,
+    get_surf_condition,
     get_weather,
     get_weather_icon,
     search_city,
@@ -36,7 +39,7 @@ def main(page: ft.Page):
     page.window_height = 760
 
     cities = load_cities()
-    state = {"unit": "celsius", "selected_city": None, "temps_map": {}}
+    state = {"unit": "celsius", "selected_city": None, "temps_map": {}, "refreshing": False}
     search_timer = {"handle": None}
     search_seq = {"id": 0}
     search_cache = {}
@@ -47,6 +50,13 @@ def main(page: ft.Page):
 
     cities_list_view = ft.ListView(expand=True, spacing=8, padding=12)
     globe_status = ft.Text("", size=13, color=ft.Colors.GREY_400)
+    status_snack = ft.SnackBar(content=ft.Text(""), duration=2000)
+    page.overlay.append(status_snack)
+
+    def show_toast(msg: str):
+        status_snack.content = ft.Text(msg)
+        status_snack.open = True
+        page.update()
 
     def city_key(city):
         return f"{city['lat']},{city['lon']}"
@@ -297,6 +307,28 @@ def main(page: ft.Page):
         update_globe_async()
         page.update()
 
+    def refresh_cities_now(e=None):
+        if state["refreshing"]:
+            return
+        state["refreshing"] = True
+        refresh_icon_btn.disabled = True
+        page.update()
+
+        def worker():
+            try:
+                prefetch_cache.clear()
+                render_cities()
+                now_str = datetime.now().strftime("%H:%M")
+                show_toast(f"Atualizado às {now_str}")
+            except Exception as err:
+                show_toast(f"Falha ao atualizar: {err}")
+            finally:
+                state["refreshing"] = False
+                refresh_icon_btn.disabled = False
+                page.update()
+
+        threading.Thread(target=worker, daemon=True).start()
+
     def render_details_view(city):
         unit = state["unit"]
         unit_sym = "°F" if unit == "fahrenheit" else "°C"
@@ -324,24 +356,38 @@ def main(page: ft.Page):
         )
 
         marine_controls = []
-        if city.get("coastal", False):
+        is_coastal = bool(city.get("coastal", False)) or detect_coastal(city["lat"], city["lon"])
+        if is_coastal:
+            city["coastal"] = True
             marine = get_marine_tide(city["lat"], city["lon"])
             if marine:
+                surf_status = get_surf_condition(marine)
                 period_txt = f" • Período: {marine['wave_period']} s" if marine.get("wave_period") else ""
+                dir_txt = (
+                    f" • Dir.: {round(marine['wave_direction'])}°"
+                    if marine.get("wave_direction") is not None
+                    else ""
+                )
                 marine_controls.append(
                     ft.Container(
-                        padding=10,
+                        padding=ft.Padding.only(left=12, right=12, top=10, bottom=10),
                         border_radius=10,
                         bgcolor=ft.Colors.CYAN_900,
-                        content=ft.Row(
-                            spacing=10,
+                        content=ft.Column(
+                            spacing=4,
                             controls=[
-                                ft.Text("🌊", size=22),
-                                ft.Text(
-                                    f"Maré / Ondas: {marine['wave_height']} m{period_txt}",
-                                    size=14,
-                                    weight=ft.FontWeight.W_600,
+                                ft.Row(
+                                    spacing=10,
+                                    controls=[
+                                        ft.Text("🌊", size=22),
+                                        ft.Text(
+                                            f"Ondas: {marine['wave_height']} m{period_txt}{dir_txt}",
+                                            size=14,
+                                            weight=ft.FontWeight.W_600,
+                                        ),
+                                    ],
                                 ),
+                                ft.Text(f"🏄 Condição para surfe: {surf_status}", size=13),
                             ],
                         ),
                     )
@@ -543,12 +589,13 @@ def main(page: ft.Page):
         if not item:
             return
 
+        is_coastal = bool(item.get("coastal", False)) or detect_coastal(item["lat"], item["lon"])
         new_city = {
             "name": item["name"],
             "country": item["country"],
             "lat": item["lat"],
             "lon": item["lon"],
-            "coastal": item["coastal"],
+            "coastal": is_coastal,
             "pinned": False,
         }
         key = city_key(new_city)
@@ -672,6 +719,13 @@ def main(page: ft.Page):
         ),
     )
 
+    refresh_icon_btn = ft.IconButton(
+        icon=ft.Icons.REFRESH,
+        tooltip="Atualizar previsões",
+        icon_color=ft.Colors.GREY_300,
+        on_click=refresh_cities_now,
+    )
+
     add_city_button = ft.Container(
         padding=ft.Padding.only(right=12, top=2, bottom=2),
         on_click=open_search,
@@ -691,7 +745,7 @@ def main(page: ft.Page):
     page.appbar = ft.AppBar(
         title=ft.Text("Previsão do Tempo"),
         toolbar_height=64,
-        actions=[add_city_button],
+        actions=[refresh_icon_btn, add_city_button],
     )
     page.add(tabs)
     render_cities()
