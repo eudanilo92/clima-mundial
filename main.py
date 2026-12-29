@@ -167,7 +167,7 @@ def main(page: ft.Page):
     # Camadas de plano de fundo dinâmico da tela inicial
     bg_image = ft.Image(
         src="",
-        fit=ft.ImageFit.COVER,
+        fit=ft.BoxFit.COVER,
         opacity=0.0,
         expand=True,
     )
