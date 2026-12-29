@@ -5,19 +5,5 @@
     "lat": -23.5505,
     "lon": -46.6333,
     "coastal": false
-  },
-  {
-    "name": "Rio de Janeiro",
-    "country": "BR",
-    "lat": -22.9068,
-    "lon": -43.1729,
-    "coastal": true
-  },
-  {
-    "name": "Curitiba",
-    "country": "BR",
-    "lat": -25.4284,
-    "lon": -49.2733,
-    "coastal": false
   }
 ]
