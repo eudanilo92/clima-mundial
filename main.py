@@ -3,6 +3,7 @@ import os
 import threading
 from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 import flet as ft
 import requests
 from weather_api import (
@@ -19,7 +20,15 @@ from weather_api import (
 from humor import get_funny_quote
 from globe import generate_globe_html
 
+try:
+    from timezonefinder import TimezoneFinder as _TimezoneFinder
+
+    _TZ_FINDER = _TimezoneFinder()
+except Exception:
+    _TZ_FINDER = None
+
 CITIES_FILE = Path(__file__).parent / "cities.json"
+_TZ_CACHE = {}
 
 
 def load_cities():
@@ -31,6 +40,62 @@ def load_cities():
 
 def save_cities(cities):
     CITIES_FILE.write_text(json.dumps(cities, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _resolve_tz_name(lat: float, lon: float) -> str | None:
+    key = (round(float(lat), 2), round(float(lon), 2))
+    if key in _TZ_CACHE:
+        return _TZ_CACHE[key]
+
+    tz_name = None
+    if _TZ_FINDER is not None:
+        try:
+            tz_name = _TZ_FINDER.timezone_at(lat=float(lat), lng=float(lon))
+        except Exception:
+            tz_name = None
+
+    if not tz_name:
+        try:
+            resp = requests.get(
+                "https://api.open-meteo.com/v1/forecast",
+                params={"latitude": lat, "longitude": lon, "timezone": "auto", "forecast_days": 1},
+                timeout=4,
+            )
+            if resp.ok:
+                tz_name = resp.json().get("timezone")
+        except Exception:
+            tz_name = None
+
+    _TZ_CACHE[key] = tz_name
+    return tz_name
+
+
+def get_city_clock_label(lat: float, lon: float) -> str:
+    """Retorna algo como 'BRT 13:00 UTC -03:00' no formato 24h."""
+    tz_name = _resolve_tz_name(lat, lon)
+    if not tz_name:
+        return ""
+    try:
+        now_local = datetime.now(ZoneInfo(tz_name))
+    except Exception:
+        return ""
+
+    hhmm = now_local.strftime("%H:%M")
+    abbr = (now_local.tzname() or "").strip()
+
+    offset = now_local.utcoffset()
+    if offset is not None:
+        total_minutes = int(offset.total_seconds() // 60)
+        sign = "+" if total_minutes >= 0 else "-"
+        abs_minutes = abs(total_minutes)
+        hours, minutes = divmod(abs_minutes, 60)
+        utc_str = f"UTC {sign}{hours:02d}:{minutes:02d}"
+    else:
+        utc_str = "UTC +00:00"
+
+    if abbr and not abbr.startswith(("+", "-")) and abbr != tz_name:
+        return f"{abbr} {hhmm} {utc_str}"
+    return f"{hhmm} {utc_str}"
 
 
 def get_air_quality_data(lat: float, lon: float) -> dict:
@@ -47,7 +112,7 @@ def get_air_quality_data(lat: float, lon: float) -> dict:
             timeout=6,
         )
         if resp.ok:
-            cur = (resp.json().get("current") or {})
+            cur = resp.json().get("current") or {}
             co2_val = cur.get("carbon_dioxide")
             aqi_val = cur.get("european_aqi")
             if co2_val is not None:
@@ -159,7 +224,14 @@ def main(page: ft.Page):
 
         icon_text = ft.Text(icon_str, size=24)
         temp_text = ft.Text(temp_str, size=20, weight=ft.FontWeight.W_600)
-        card_refs[key] = (icon_text, temp_text)
+        clock_label = get_city_clock_label(city["lat"], city["lon"])
+        clock_text = ft.Text(
+            f" - {clock_label}" if clock_label else "",
+            size=13,
+            color=ft.Colors.GREY_300,
+            overflow=ft.TextOverflow.ELLIPSIS,
+        )
+        card_refs[key] = (icon_text, temp_text, clock_text)
 
         background = ft.Container(
             border_radius=12,
@@ -192,11 +264,13 @@ def main(page: ft.Page):
             content=ft.ListTile(
                 title=ft.Row(
                     spacing=6,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     controls=[
                         ft.Icon(ft.Icons.PUSH_PIN, size=16, color=ft.Colors.AMBER_300)
                         if is_pinned
                         else ft.Container(width=0),
                         ft.Text(city["name"], weight=ft.FontWeight.BOLD, size=18),
+                        clock_text,
                     ],
                 ),
                 subtitle=ft.Text(city.get("country", "")),
@@ -305,11 +379,13 @@ def main(page: ft.Page):
             icon_str = "🌡️"
             state["temps_map"][key] = None
 
+        clock_label = get_city_clock_label(city["lat"], city["lon"])
         refs = card_refs.get(key)
         if refs:
-            icon_text, temp_text = refs
+            icon_text, temp_text, clock_text = refs
             icon_text.value = icon_str
             temp_text.value = temp_str
+            clock_text.value = f" - {clock_label}" if clock_label else ""
             page.update()
         update_globe_async()
 
@@ -487,12 +563,15 @@ def main(page: ft.Page):
                 )
             )
 
+        clock_label = get_city_clock_label(city["lat"], city["lon"])
+        title_text = f"{city['name']} - {clock_label}" if clock_label else city["name"]
+
         page.views.append(
             ft.View(
                 route=f"/details/{city['name']}",
                 controls=[
                     ft.AppBar(
-                        title=ft.Text(city["name"]),
+                        title=ft.Text(title_text),
                         leading=ft.IconButton(
                             ft.Icons.ARROW_BACK,
                             on_click=lambda e: (page.views.pop(), render_cities(), page.update()),
