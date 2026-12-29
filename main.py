@@ -34,6 +34,7 @@ CITIES_FILE = Path(__file__).parent / "cities.json"
 _TZ_CACHE = {}
 _EXTRAS_CACHE = {}
 _HOURLY_CACHE = {}
+_MOON_TIMES_CACHE = {}
 
 I18N = {
     "pt": {
@@ -62,7 +63,7 @@ I18N = {
         "search_none": "Nenhum local encontrado para '{query}'.",
         "search_partial_suffix": " (buscando mais opções...)",
         "search_ready_suffix": " Clique para selecionar:",
-        "search_count": "{count} opção(ões) encontrada(s).{suffix}",
+        "search_count": "{count} opção(es) encontrada(s).{suffix}",
         "search_selected": "Selecionado: {display}",
         "search_error": "Erro ao buscar: {err}",
         "switch_unit": "Trocar para {unit}",
@@ -92,9 +93,10 @@ I18N = {
         "moon_expand_tooltip": "Expandir calendário lunar",
         "moon_collapse_tooltip": "Recolher calendário lunar",
         "moon_cal_title": "Calendário Lunar",
-        "moon_cal_hint": "Clique ou toque para ver a próxima fase",
+        "moon_cal_hint": "Clique em um dia para ver a lua e horários",
         "moon_next_phase_btn": "Próxima fase",
         "moon_selected_info": "{date}: {emoji} {phase}",
+        "moon_illumination": "Iluminação aprox.: {pct}%",
         "moon_new": "Lua Nova",
         "moon_waxing_crescent": "Lua Crescente Inicial",
         "moon_first_quarter": "Quarto Crescente",
@@ -193,9 +195,10 @@ I18N = {
         "moon_expand_tooltip": "Expand lunar calendar",
         "moon_collapse_tooltip": "Collapse lunar calendar",
         "moon_cal_title": "Lunar Calendar",
-        "moon_cal_hint": "Click or tap to step to the next phase",
+        "moon_cal_hint": "Click a day to see moon & times",
         "moon_next_phase_btn": "Next phase",
         "moon_selected_info": "{date}: {emoji} {phase}",
+        "moon_illumination": "Approx. illumination: {pct}%",
         "moon_new": "New Moon",
         "moon_waxing_crescent": "Waxing Crescent",
         "moon_first_quarter": "First Quarter",
@@ -294,9 +297,10 @@ I18N = {
         "moon_expand_tooltip": "Expandir calendario lunar",
         "moon_collapse_tooltip": "Contraer calendario lunar",
         "moon_cal_title": "Calendario Lunar",
-        "moon_cal_hint": "Haz clic o toca para ver la siguiente fase",
+        "moon_cal_hint": "Pulsa un día para ver la luna y horarios",
         "moon_next_phase_btn": "Siguiente fase",
         "moon_selected_info": "{date}: {emoji} {phase}",
+        "moon_illumination": "Iluminación aprox.: {pct}%",
         "moon_new": "Luna Nueva",
         "moon_waxing_crescent": "Luna Creciente",
         "moon_first_quarter": "Cuarto Creciente",
@@ -395,9 +399,10 @@ I18N = {
         "moon_expand_tooltip": "Développer le calendrier lunaire",
         "moon_collapse_tooltip": "Réduire le calendrier lunaire",
         "moon_cal_title": "Calendrier Lunaire",
-        "moon_cal_hint": "Cliquez ou touchez pour la phase suivante",
+        "moon_cal_hint": "Cliquez sur un jour pour lune & horaires",
         "moon_next_phase_btn": "Phase suivante",
         "moon_selected_info": "{date} : {emoji} {phase}",
+        "moon_illumination": "Illumination approx. : {pct}%",
         "moon_new": "Nouvelle Lune",
         "moon_waxing_crescent": "Premier Croissant",
         "moon_first_quarter": "Premier Quartier",
@@ -600,6 +605,16 @@ def _compute_moon_phase(dt_utc: datetime) -> tuple[str, str]:
     return ("🌘", "moon_waning_crescent")
 
 
+def _compute_moon_illumination_pct(dt_utc: datetime) -> int:
+    """Retorna iluminação aproximada (0-100%) da lua."""
+    ref = datetime(2000, 1, 6, 18, 14, tzinfo=timezone.utc)
+    synodic_month = 29.53058867
+    days = (dt_utc - ref).total_seconds() / 86400.0
+    phase = (days % synodic_month) / synodic_month
+    illum = 0.5 * (1.0 - math.cos(2.0 * math.pi * phase))
+    return int(round(illum * 100.0))
+
+
 def _find_next_phase_date(start_dt_utc: datetime) -> datetime:
     """Encontra o próximo dia (UTC) em que a fase lunar muda em relação a start_dt_utc."""
     _, current_key = _compute_moon_phase(start_dt_utc)
@@ -611,12 +626,15 @@ def _find_next_phase_date(start_dt_utc: datetime) -> datetime:
     return start_dt_utc + timedelta(days=1)
 
 
-def _fallback_moon_times(lat: float, lon: float, tz_name: str | None) -> tuple[str, str]:
+def _fallback_moon_times(lat: float, lon: float, tz_name: str | None, date_str: str | None = None) -> tuple[str, str]:
     """Fallback via API pública de efemérides (sunrise-sunset.org) caso a Open-Meteo não envie lua."""
     try:
+        params = {"lat": lat, "lng": lon, "formatted": 0}
+        if date_str:
+            params["date"] = date_str
         resp = requests.get(
             "https://api.sunrise-sunset.org/json",
-            params={"lat": lat, "lng": lon, "formatted": 0},
+            params=params,
             timeout=5,
         )
         if resp.ok:
@@ -633,6 +651,49 @@ def _fallback_moon_times(lat: float, lon: float, tz_name: str | None) -> tuple[s
     except Exception:
         pass
     return ("--:--", "--:--")
+
+
+def get_moon_times_for_date(lat: float, lon: float, target_date_utc: datetime, fallback_rise: str = "--:--", fallback_set: str = "--:--") -> tuple[str, str]:
+    """Busca nascente e poente da lua para uma data específica (com cache)."""
+    date_str = target_date_utc.strftime("%Y-%m-%d")
+    cache_key = (round(float(lat), 2), round(float(lon), 2), date_str)
+    if cache_key in _MOON_TIMES_CACHE:
+        return _MOON_TIMES_CACHE[cache_key]
+
+    tz_name = _resolve_tz_name(lat, lon)
+    rise_hm, set_hm = "--:--", "--:--"
+
+    try:
+        resp = requests.get(
+            "https://api.open-meteo.com/v1/forecast",
+            params={
+                "latitude": lat,
+                "longitude": lon,
+                "daily": "moonrise,moonset",
+                "timezone": "auto",
+                "start_date": date_str,
+                "end_date": date_str,
+            },
+            timeout=5,
+        )
+        if resp.ok:
+            daily = resp.json().get("daily") or {}
+            mr_list = daily.get("moonrise") or []
+            ms_list = daily.get("moonset") or []
+            if mr_list:
+                rise_hm = _format_iso_hm(mr_list[0])
+            if ms_list:
+                set_hm = _format_iso_hm(ms_list[0])
+    except Exception:
+        pass
+
+    if rise_hm == "--:--" and set_hm == "--:--":
+        fb_rise, fb_set = _fallback_moon_times(lat, lon, tz_name, date_str=date_str)
+        rise_hm = fb_rise if fb_rise != "--:--" else fallback_rise
+        set_hm = fb_set if fb_set != "--:--" else fallback_set
+
+    _MOON_TIMES_CACHE[cache_key] = (rise_hm, set_hm)
+    return (rise_hm, set_hm)
 
 
 def get_weather_extras(lat: float, lon: float, is_coastal: bool) -> dict:
@@ -1233,6 +1294,7 @@ def main(page: ft.Page):
                 prefetch_cache.clear()
                 _EXTRAS_CACHE.clear()
                 _HOURLY_CACHE.clear()
+                _MOON_TIMES_CACHE.clear()
                 render_cities()
                 now_str = datetime.now().strftime("%H:%M:%S")
                 show_toast(tr(lang(), "updated_at", time=now_str))
@@ -1245,23 +1307,99 @@ def main(page: ft.Page):
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def build_moon_calendar_panel(l: str, on_advance) -> ft.Container:
-        """Constrói o calendário lunar centralizado abaixo da linha da Fase da Lua."""
+    def build_moon_animation_panel(city, cursor: datetime, l: str, fallback_rise: str, fallback_set: str, on_advance) -> ft.Container:
+        """Painel direito com animação da fase lunar, iluminação e nascente/poente do dia selecionado."""
+        sel_emoji, sel_key = _compute_moon_phase(cursor)
+        illum_pct = _compute_moon_illumination_pct(cursor)
+        sel_date_str = cursor.strftime("%d/%m/%Y")
+        rise_hm, set_hm = get_moon_times_for_date(city["lat"], city["lon"], cursor, fallback_rise, fallback_set)
+
+        glow_color = ft.Colors.with_opacity(0.24, ft.Colors.AMBER_200 if illum_pct >= 50 else ft.Colors.INDIGO_200)
+        moon_anim_circle = ft.Container(
+            width=96,
+            height=96,
+            border_radius=48,
+            bgcolor=glow_color,
+            alignment=ft.Alignment.CENTER,
+            scale=1.0,
+            opacity=1.0,
+            animate_scale=ft.Animation(320, ft.AnimationCurve.EASE_OUT_BACK),
+            animate_opacity=ft.Animation(240, ft.AnimationCurve.EASE_OUT),
+            content=ft.Text(sel_emoji, size=58),
+        )
+
+        return ft.Container(
+            expand=True,
+            padding=ft.Padding.only(left=14, right=14, top=14, bottom=14),
+            border_radius=10,
+            bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
+            alignment=ft.Alignment.CENTER,
+            content=ft.Column(
+                spacing=10,
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                alignment=ft.MainAxisAlignment.CENTER,
+                controls=[
+                    ft.Text(sel_date_str, size=13, weight=ft.FontWeight.BOLD, color=ft.Colors.GREY_200),
+                    moon_anim_circle,
+                    ft.Text(
+                        tr(l, sel_key),
+                        size=15,
+                        weight=ft.FontWeight.BOLD,
+                        text_align=ft.TextAlign.CENTER,
+                    ),
+                    ft.Text(
+                        tr(l, "moon_illumination", pct=illum_pct),
+                        size=11,
+                        color=ft.Colors.GREY_400,
+                        text_align=ft.TextAlign.CENTER,
+                    ),
+                    ft.Divider(height=1, color=ft.Colors.GREY_800),
+                    ft.Row(
+                        alignment=ft.MainAxisAlignment.SPACE_EVENLY,
+                        controls=[
+                            ft.Column(
+                                spacing=2,
+                                tight=True,
+                                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                                controls=[
+                                    ft.Text(f"🌙↑ {tr(l, 'moonrise')}", size=11, color=ft.Colors.GREY_300),
+                                    ft.Text(rise_hm, size=14, weight=ft.FontWeight.W_600),
+                                ],
+                            ),
+                            ft.Column(
+                                spacing=2,
+                                tight=True,
+                                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                                controls=[
+                                    ft.Text(f"🌙↓ {tr(l, 'moonset')}", size=11, color=ft.Colors.GREY_300),
+                                    ft.Text(set_hm, size=14, weight=ft.FontWeight.W_600),
+                                ],
+                            ),
+                        ],
+                    ),
+                    ft.Button(
+                        tr(l, "moon_next_phase_btn"),
+                        icon=ft.Icons.ARROW_FORWARD,
+                        on_click=on_advance,
+                    ),
+                ],
+            ),
+        )
+
+    def build_moon_calendar_panel(city, l: str, fallback_rise: str, fallback_set: str, on_advance, on_select_day) -> ft.Container:
+        """Constrói o layout dividido: calendário lunar à esquerda e animação + nascente/poente à direita."""
         cursor = state["moon_cursor_utc"]
         year, month = cursor.year, cursor.month
         cal = calendar.Calendar(firstweekday=6)
         weeks = cal.monthdayscalendar(year, month)
         weekdays = I18N.get(l, I18N["pt"]).get("weekdays", ["D", "S", "T", "Q", "Q", "S", "S"])
 
-        sel_emoji, sel_key = _compute_moon_phase(cursor)
-        sel_date_str = cursor.strftime("%d/%m/%Y")
-
         header_row = ft.Row(
             alignment=ft.MainAxisAlignment.CENTER,
-            spacing=6,
+            spacing=4,
             controls=[
                 ft.Container(
-                    width=36,
+                    width=32,
                     alignment=ft.Alignment.CENTER,
                     content=ft.Text(wd, size=11, weight=ft.FontWeight.BOLD, color=ft.Colors.GREY_400),
                 )
@@ -1274,27 +1412,27 @@ def main(page: ft.Page):
             day_cells = []
             for day_num in week:
                 if day_num == 0:
-                    day_cells.append(ft.Container(width=36, height=40))
+                    day_cells.append(ft.Container(width=32, height=38))
                 else:
                     day_dt = datetime(year, month, day_num, 12, 0, tzinfo=timezone.utc)
                     d_emoji, _ = _compute_moon_phase(day_dt)
                     is_selected = day_num == cursor.day
                     day_cells.append(
                         ft.Container(
-                            width=36,
-                            height=40,
+                            width=32,
+                            height=38,
                             border_radius=8,
                             ink=True,
-                            bgcolor=ft.Colors.INDIGO_700 if is_selected else ft.Colors.SURFACE_CONTAINER_LOW,
+                            bgcolor=ft.Colors.INDIGO_700 if is_selected else ft.Colors.SURFACE_CONTAINER_HIGHEST,
                             alignment=ft.Alignment.CENTER,
-                            on_click=on_advance,
+                            on_click=lambda e, dt=day_dt: on_select_day(dt),
                             content=ft.Column(
                                 spacing=0,
                                 tight=True,
                                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                                 controls=[
                                     ft.Text(str(day_num), size=10, color=ft.Colors.WHITE if is_selected else ft.Colors.GREY_300),
-                                    ft.Text(d_emoji, size=13),
+                                    ft.Text(d_emoji, size=12),
                                 ],
                             ),
                         )
@@ -1302,49 +1440,48 @@ def main(page: ft.Page):
             week_rows.append(
                 ft.Row(
                     alignment=ft.MainAxisAlignment.CENTER,
-                    spacing=6,
+                    spacing=4,
                     controls=day_cells,
                 )
             )
 
-        return ft.Container(
-            margin=ft.Margin.only(top=10),
-            padding=ft.Padding.only(left=12, right=12, top=12, bottom=12),
+        calendar_left = ft.Container(
+            width=266,
+            padding=ft.Padding.only(left=10, right=10, top=12, bottom=12),
             border_radius=10,
             bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
-            alignment=ft.Alignment.CENTER,
             content=ft.Column(
-                spacing=8,
+                spacing=6,
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                 controls=[
                     ft.Text(
                         f"{tr(l, 'moon_cal_title')} — {month:02d}/{year}",
-                        size=14,
+                        size=13,
                         weight=ft.FontWeight.BOLD,
                     ),
                     ft.Text(
                         tr(l, "moon_cal_hint"),
-                        size=11,
+                        size=10,
                         color=ft.Colors.GREY_400,
                         text_align=ft.TextAlign.CENTER,
                     ),
                     header_row,
                     *week_rows,
-                    ft.Container(
-                        padding=ft.Padding.only(left=12, right=12, top=6, bottom=6),
-                        border_radius=8,
-                        bgcolor=ft.Colors.INDIGO_900,
-                        content=ft.Text(
-                            tr(l, "moon_selected_info", date=sel_date_str, emoji=sel_emoji, phase=tr(l, sel_key)),
-                            size=13,
-                            weight=ft.FontWeight.W_600,
-                        ),
-                    ),
-                    ft.Button(
-                        tr(l, "moon_next_phase_btn"),
-                        icon=ft.Icons.ARROW_FORWARD,
-                        on_click=on_advance,
-                    ),
+                ],
+            ),
+        )
+
+        right_panel = build_moon_animation_panel(city, cursor, l, fallback_rise, fallback_set, on_advance)
+
+        return ft.Container(
+            margin=ft.Margin.only(top=10),
+            content=ft.ResponsiveRow(
+                spacing=10,
+                run_spacing=10,
+                vertical_alignment=ft.CrossAxisAlignment.STRETCH,
+                controls=[
+                    ft.Column(col={"xs": 12, "md": 7}, controls=[calendar_left]),
+                    ft.Column(col={"xs": 12, "md": 5}, controls=[right_panel]),
                 ],
             ),
         )
@@ -1501,21 +1638,38 @@ def main(page: ft.Page):
             ),
         )
 
+        fb_rise = extras.get("moonrise", "--:--")
+        fb_set = extras.get("moonset", "--:--")
+
         def advance_moon_phase(e):
             state["moon_cursor_utc"] = _find_next_phase_date(state["moon_cursor_utc"])
-            moon_calendar_slot.content = build_moon_calendar_panel(l, advance_moon_phase)
+            moon_calendar_slot.content = build_moon_calendar_panel(
+                city, l, fb_rise, fb_set, advance_moon_phase, select_moon_day
+            )
+            moon_calendar_slot.update()
+
+        def select_moon_day(day_dt: datetime):
+            state["moon_cursor_utc"] = day_dt
+            moon_calendar_slot.content = build_moon_calendar_panel(
+                city, l, fb_rise, fb_set, advance_moon_phase, select_moon_day
+            )
             moon_calendar_slot.update()
 
         if is_moon_open:
-            moon_calendar_slot.content = build_moon_calendar_panel(l, advance_moon_phase)
+            moon_calendar_slot.content = build_moon_calendar_panel(
+                city, l, fb_rise, fb_set, advance_moon_phase, select_moon_day
+            )
 
         def toggle_moon_calendar(e):
             state["moon_calendar_open"] = not state["moon_calendar_open"]
             now_open = bool(state["moon_calendar_open"])
             moon_expand_btn.icon = ft.Icons.EXPAND_LESS if now_open else ft.Icons.EXPAND_MORE
             moon_expand_btn.tooltip = tr(l, "moon_collapse_tooltip" if now_open else "moon_expand_tooltip")
-            moon_calendar_slot.content = build_moon_calendar_panel(l, advance_moon_phase) if now_open else None
-            # Atualiza apenas o card da lua — mantém a posição de rolagem da página intacta
+            moon_calendar_slot.content = (
+                build_moon_calendar_panel(city, l, fb_rise, fb_set, advance_moon_phase, select_moon_day)
+                if now_open
+                else None
+            )
             moon_card.update()
 
         moon_expand_btn.on_click = toggle_moon_calendar
@@ -1895,7 +2049,6 @@ def main(page: ft.Page):
                                 margin=ft.Margin.only(top=6),
                                 content=ft.Text(tr(l, "hourly_unavailable"), size=12, color=ft.Colors.GREY_400),
                             )
-                    # Atualiza apenas o card clicado — mantém a posição de rolagem da página intacta
                     card.update()
 
                 return _on_toggle
