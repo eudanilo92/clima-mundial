@@ -134,6 +134,8 @@ I18N = {
         "expand_day_tooltip": "Ver previsão por hora",
         "collapse_day_tooltip": "Ocultar previsão por hora",
         "hourly_unavailable": "Previsão horária indisponível para este dia.",
+        "prev_hours_tooltip": "Horas anteriores",
+        "next_hours_tooltip": "Próximas horas",
     },
     "en": {
         "page_title": "World Weather",
@@ -233,6 +235,8 @@ I18N = {
         "expand_day_tooltip": "Show hourly forecast",
         "collapse_day_tooltip": "Hide hourly forecast",
         "hourly_unavailable": "Hourly forecast unavailable for this day.",
+        "prev_hours_tooltip": "Previous hours",
+        "next_hours_tooltip": "Next hours",
     },
     "es": {
         "page_title": "Clima Mundial",
@@ -332,6 +336,8 @@ I18N = {
         "expand_day_tooltip": "Ver pronóstico por hora",
         "collapse_day_tooltip": "Ocultar pronóstico por hora",
         "hourly_unavailable": "Pronóstico horario no disponible para este día.",
+        "prev_hours_tooltip": "Horas anteriores",
+        "next_hours_tooltip": "Próximas horas",
     },
     "fr": {
         "page_title": "Météo Mondiale",
@@ -431,6 +437,8 @@ I18N = {
         "expand_day_tooltip": "Afficher les prévisions horaires",
         "collapse_day_tooltip": "Masquer les prévisions horaires",
         "hourly_unavailable": "Prévisions horaires indisponibles pour ce jour.",
+        "prev_hours_tooltip": "Heures précédentes",
+        "next_hours_tooltip": "Heures suivantes",
     },
 }
 
@@ -894,6 +902,7 @@ def main(page: ft.Page):
         "moon_calendar_open": False,
         "moon_cursor_utc": datetime.now(timezone.utc),
         "expanded_days": set(),
+        "hourly_offsets": {},
     }
     search_timer = {"handle": None}
     search_seq = {"id": 0}
@@ -941,6 +950,7 @@ def main(page: ft.Page):
         state["moon_calendar_open"] = False
         state["moon_cursor_utc"] = datetime.now(timezone.utc)
         state["expanded_days"] = set()
+        state["hourly_offsets"] = {}
         render_details_view(city)
 
     def remove_city(city):
@@ -1652,7 +1662,16 @@ def main(page: ft.Page):
                 expanded.remove(day_str)
             else:
                 expanded.add(day_str)
+                state["hourly_offsets"].setdefault(day_str, 0)
             render_details_view(city, replace_top=True)
+
+        def shift_hourly_window(day_str: str, delta: int, total_items: int, window_size: int = 8):
+            max_offset = max(0, total_items - window_size)
+            cur_offset = int(state["hourly_offsets"].get(day_str, 0))
+            new_offset = max(0, min(max_offset, cur_offset + delta))
+            if new_offset != cur_offset:
+                state["hourly_offsets"][day_str] = new_offset
+                render_details_view(city, replace_top=True)
 
         daily_codes = daily.get("weather_code", [])
         days_column = ft.Column(spacing=6)
@@ -1697,8 +1716,15 @@ def main(page: ft.Page):
             if is_expanded:
                 hourly_entries = get_hourly_forecast_for_day(city["lat"], city["lon"], day_str, unit)
                 if hourly_entries:
+                    window_size = 8
+                    total_hours = len(hourly_entries)
+                    max_offset = max(0, total_hours - window_size)
+                    offset = max(0, min(max_offset, int(state["hourly_offsets"].get(day_str, 0))))
+                    state["hourly_offsets"][day_str] = offset
+                    visible_entries = hourly_entries[offset : offset + window_size]
+
                     hour_cards = []
-                    for entry in hourly_entries:
+                    for entry in visible_entries:
                         h_temp = "--" if entry["temp"] is None else f"{round(entry['temp'])}{unit_sym}"
                         h_icon = get_weather_icon(
                             entry["code"],
@@ -1709,7 +1735,7 @@ def main(page: ft.Page):
                         h_precip = float(entry["precip"] or 0.0)
                         hour_cards.append(
                             ft.Container(
-                                width=78,
+                                expand=1,
                                 padding=ft.Padding.only(left=6, right=6, top=8, bottom=8),
                                 border_radius=8,
                                 bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
@@ -1726,13 +1752,66 @@ def main(page: ft.Page):
                                 ),
                             )
                         )
+
+                    left_arrow = ft.Container(
+                        width=36,
+                        height=96,
+                        border_radius=10,
+                        bgcolor=ft.Colors.with_opacity(0.65, ft.Colors.BLACK),
+                        blur=ft.Blur(8, 8, ft.BlurTileMode.CLAMP),
+                        alignment=ft.Alignment.CENTER,
+                        content=ft.IconButton(
+                            icon=ft.Icons.CHEVRON_LEFT,
+                            icon_color=ft.Colors.WHITE if offset > 0 else ft.Colors.GREY_600,
+                            tooltip=tr(l, "prev_hours_tooltip"),
+                            disabled=offset <= 0,
+                            on_click=lambda e, d=day_str, t=total_hours: shift_hourly_window(d, -4, t, window_size),
+                        ),
+                    )
+                    right_arrow = ft.Container(
+                        width=36,
+                        height=96,
+                        border_radius=10,
+                        bgcolor=ft.Colors.with_opacity(0.65, ft.Colors.BLACK),
+                        blur=ft.Blur(8, 8, ft.BlurTileMode.CLAMP),
+                        alignment=ft.Alignment.CENTER,
+                        content=ft.IconButton(
+                            icon=ft.Icons.CHEVRON_RIGHT,
+                            icon_color=ft.Colors.WHITE if offset < max_offset else ft.Colors.GREY_600,
+                            tooltip=tr(l, "next_hours_tooltip"),
+                            disabled=offset >= max_offset,
+                            on_click=lambda e, d=day_str, t=total_hours: shift_hourly_window(d, 4, t, window_size),
+                        ),
+                    )
+
                     day_controls.append(
                         ft.Container(
                             margin=ft.Margin.only(top=6),
-                            content=ft.Row(
-                                scroll=ft.ScrollMode.AUTO,
-                                spacing=6,
-                                controls=hour_cards,
+                            content=ft.Stack(
+                                alignment=ft.Alignment.CENTER,
+                                controls=[
+                                    ft.Container(
+                                        padding=ft.Padding.only(left=40, right=40),
+                                        content=ft.Row(
+                                            spacing=6,
+                                            controls=hour_cards,
+                                        ),
+                                    ),
+                                    ft.Container(
+                                        left=0,
+                                        top=0,
+                                        bottom=0,
+                                        alignment=ft.Alignment.CENTER_LEFT,
+                                        content=left_arrow,
+                                    ),
+                                    ft.Container(
+                                        right=0,
+                                        top=0,
+                                        bottom=0,
+                                        alignment=ft.Alignment.CENTER_RIGHT,
+                                        content=right_arrow,
+                                    ),
+                                ],
                             ),
                         )
                     )
@@ -1764,7 +1843,12 @@ def main(page: ft.Page):
                     leading=ft.IconButton(
                         ft.Icons.ARROW_BACK,
                         on_click=lambda e: (
-                            state.update({"selected_city": None, "moon_calendar_open": False, "expanded_days": set()}),
+                            state.update({
+                                "selected_city": None,
+                                "moon_calendar_open": False,
+                                "expanded_days": set(),
+                                "hourly_offsets": {},
+                            }),
                             page.views.pop(),
                             render_cities(),
                             page.update(),
