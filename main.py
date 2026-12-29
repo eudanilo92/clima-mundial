@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import threading
@@ -71,7 +72,7 @@ def _resolve_tz_name(lat: float, lon: float) -> str | None:
 
 
 def get_city_clock_label(lat: float, lon: float) -> str:
-    """Retorna algo como 'BRT 13:00 UTC -03:00' no formato 24h."""
+    """Retorna algo como 'BRT 13:00:05 UTC -03:00' no formato 24h com segundos."""
     tz_name = _resolve_tz_name(lat, lon)
     if not tz_name:
         return ""
@@ -80,7 +81,7 @@ def get_city_clock_label(lat: float, lon: float) -> str:
     except Exception:
         return ""
 
-    hhmm = now_local.strftime("%H:%M")
+    hhmmss = now_local.strftime("%H:%M:%S")
     abbr = (now_local.tzname() or "").strip()
 
     offset = now_local.utcoffset()
@@ -94,8 +95,79 @@ def get_city_clock_label(lat: float, lon: float) -> str:
         utc_str = "UTC +00:00"
 
     if abbr and not abbr.startswith(("+", "-")) and abbr != tz_name:
-        return f"{abbr} {hhmm} {utc_str}"
-    return f"{hhmm} {utc_str}"
+        return f"{abbr} {hhmmss} {utc_str}"
+    return f"{hhmmss} {utc_str}"
+
+
+def _format_iso_hm(iso_str: str | None) -> str:
+    if not iso_str or not isinstance(iso_str, str):
+        return "--:--"
+    if "T" in iso_str:
+        return iso_str.split("T", 1)[1][:5]
+    return iso_str[:5]
+
+
+def get_sun_times(lat: float, lon: float, weather_data: dict | None = None) -> tuple[str, str]:
+    """Retorna (sunrise_hm, sunset_hm) no formato 24h."""
+    daily = (weather_data or {}).get("daily") or {}
+    sr_list = daily.get("sunrise") or []
+    ss_list = daily.get("sunset") or []
+    if sr_list and ss_list:
+        return (_format_iso_hm(sr_list[0]), _format_iso_hm(ss_list[0]))
+
+    try:
+        resp = requests.get(
+            "https://api.open-meteo.com/v1/forecast",
+            params={
+                "latitude": lat,
+                "longitude": lon,
+                "daily": "sunrise,sunset",
+                "timezone": "auto",
+                "forecast_days": 1,
+            },
+            timeout=6,
+        )
+        if resp.ok:
+            d = resp.json().get("daily") or {}
+            sr = (d.get("sunrise") or [None])[0]
+            ss = (d.get("sunset") or [None])[0]
+            return (_format_iso_hm(sr), _format_iso_hm(ss))
+    except Exception:
+        pass
+    return ("--:--", "--:--")
+
+
+def build_sun_badge(mode: str) -> ft.Container:
+    """Desenho compacto de nascer ('rise') ou pôr ('set') do sol sobre o horizonte."""
+    is_rise = mode == "rise"
+    sun_color = ft.Colors.AMBER_300 if is_rise else ft.Colors.DEEP_ORANGE_400
+    ray_color = ft.Colors.YELLOW_200 if is_rise else ft.Colors.ORANGE_300
+    horizon_color = ft.Colors.CYAN_200 if is_rise else ft.Colors.INDIGO_200
+    sun_y = 22.0 if is_rise else 28.0
+
+    shapes = [
+        ft.canvas.Line(0, 34, 54, 34, paint=ft.Paint(color=horizon_color, stroke_width=2.0)),
+        ft.canvas.Circle(27, sun_y, 9.5, paint=ft.Paint(color=sun_color)),
+    ]
+    if is_rise:
+        shapes.extend([
+            ft.canvas.Line(27, 4, 27, 10, paint=ft.Paint(color=ray_color, stroke_width=2.0)),
+            ft.canvas.Line(12, 11, 16, 15, paint=ft.Paint(color=ray_color, stroke_width=2.0)),
+            ft.canvas.Line(42, 11, 38, 15, paint=ft.Paint(color=ray_color, stroke_width=2.0)),
+            ft.canvas.Line(27, 25, 27, 18, paint=ft.Paint(color=ft.Colors.WHITE, stroke_width=1.6)),
+        ])
+    else:
+        shapes.extend([
+            ft.canvas.Line(12, 22, 16, 26, paint=ft.Paint(color=ray_color, stroke_width=1.8)),
+            ft.canvas.Line(42, 22, 38, 26, paint=ft.Paint(color=ray_color, stroke_width=1.8)),
+            ft.canvas.Line(27, 18, 27, 25, paint=ft.Paint(color=ft.Colors.WHITE, stroke_width=1.6)),
+        ])
+
+    return ft.Container(
+        width=54,
+        height=40,
+        content=ft.canvas.Canvas(shapes=shapes, width=54, height=40),
+    )
 
 
 def get_air_quality_data(lat: float, lon: float) -> dict:
@@ -154,6 +226,7 @@ def main(page: ft.Page):
     selected_search_item = {"data": None}
     cards_map = {}
     card_refs = {}
+    clock_task = {"task": None}
 
     cities_list_view = ft.ListView(expand=True, spacing=8, padding=12)
     globe_status = ft.Text("", size=13, color=ft.Colors.GREY_400)
@@ -231,7 +304,7 @@ def main(page: ft.Page):
             color=ft.Colors.GREY_300,
             overflow=ft.TextOverflow.ELLIPSIS,
         )
-        card_refs[key] = (icon_text, temp_text, clock_text)
+        card_refs[key] = (icon_text, temp_text, clock_text, city)
 
         background = ft.Container(
             border_radius=12,
@@ -352,6 +425,30 @@ def main(page: ft.Page):
             content=ft.Stack(controls=[background, gesture]),
         )
 
+    async def clock_ticker_loop():
+        try:
+            while True:
+                await asyncio.sleep(1.0)
+                if not page.session:
+                    continue
+                changed = False
+                for _, (_, _, clock_text, city) in list(card_refs.items()):
+                    label = get_city_clock_label(city["lat"], city["lon"])
+                    formatted = f" - {label}" if label else ""
+                    if clock_text.value != formatted:
+                        clock_text.value = formatted
+                        changed = True
+                if changed:
+                    page.update()
+        except asyncio.CancelledError:
+            pass
+        except Exception:
+            pass
+
+    def ensure_clock_ticker():
+        if clock_task["task"] is None or clock_task["task"].done():
+            clock_task["task"] = page.run_task(clock_ticker_loop)
+
     def prefetch_summary(item):
         key = f"{item['lat']},{item['lon']}"
         unit = state["unit"]
@@ -382,7 +479,7 @@ def main(page: ft.Page):
         clock_label = get_city_clock_label(city["lat"], city["lon"])
         refs = card_refs.get(key)
         if refs:
-            icon_text, temp_text, clock_text = refs
+            icon_text, temp_text, clock_text, _ = refs
             icon_text.value = icon_str
             temp_text.value = temp_str
             clock_text.value = f" - {clock_label}" if clock_label else ""
@@ -423,6 +520,7 @@ def main(page: ft.Page):
 
         state["temps_map"] = new_temps_map
         update_globe_async()
+        ensure_clock_ticker()
         page.update()
 
     def refresh_cities_now(e=None):
@@ -436,7 +534,7 @@ def main(page: ft.Page):
             try:
                 prefetch_cache.clear()
                 render_cities()
-                now_str = datetime.now().strftime("%H:%M")
+                now_str = datetime.now().strftime("%H:%M:%S")
                 show_toast(f"Atualizado às {now_str}")
             except Exception as err:
                 show_toast(f"Falha ao atualizar: {err}")
@@ -458,6 +556,49 @@ def main(page: ft.Page):
         cur = data["current"]
         cur_c = data_c["current"]
         daily = data["daily"]
+
+        sunrise_hm, sunset_hm = get_sun_times(city["lat"], city["lon"], data)
+        sun_card = ft.Container(
+            padding=ft.Padding.only(left=12, right=12, top=10, bottom=10),
+            border_radius=10,
+            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+            content=ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_AROUND,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    ft.Row(
+                        spacing=8,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[
+                            build_sun_badge("rise"),
+                            ft.Column(
+                                spacing=1,
+                                tight=True,
+                                controls=[
+                                    ft.Text("Nascer do sol", size=12, color=ft.Colors.GREY_300),
+                                    ft.Text(sunrise_hm, size=15, weight=ft.FontWeight.W_600),
+                                ],
+                            ),
+                        ],
+                    ),
+                    ft.Row(
+                        spacing=8,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[
+                            build_sun_badge("set"),
+                            ft.Column(
+                                spacing=1,
+                                tight=True,
+                                controls=[
+                                    ft.Text("Pôr do sol", size=12, color=ft.Colors.GREY_300),
+                                    ft.Text(sunset_hm, size=15, weight=ft.FontWeight.W_600),
+                                ],
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+        )
 
         icon_str = get_weather_icon(
             cur.get("weather_code", 0),
@@ -618,6 +759,7 @@ def main(page: ft.Page):
                                     ),
                                 ],
                             ),
+                            sun_card,
                             air_card,
                             *marine_controls,
                             ft.Container(
