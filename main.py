@@ -1,8 +1,9 @@
 import asyncio
 import json
+import math
 import os
 import threading
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 import flet as ft
@@ -30,6 +31,7 @@ except Exception:
 
 CITIES_FILE = Path(__file__).parent / "cities.json"
 _TZ_CACHE = {}
+_EXTRAS_CACHE = {}
 
 I18N = {
     "pt": {
@@ -66,9 +68,42 @@ I18N = {
         "rain": "Chuva",
         "snow": "Neve",
         "wind": "Vento",
+        "wind_blowing_to": "Vento soprando para {dir_label} ({deg}°)",
+        "wind_na": "Direção do vento: --",
         "humidity": "Umidade",
         "pressure": "Pressão",
         "pressure_na": "Pressão: -- hPa",
+        "visibility": "Visibilidade",
+        "visibility_na": "Visibilidade: --",
+        "visibility_to_mi": "Ver em mi",
+        "visibility_to_km": "Ver em km",
+        "uv_index": "Índice UV",
+        "uv_na": "Índice UV: --",
+        "uv_low": "Baixo",
+        "uv_moderate": "Moderado",
+        "uv_high": "Alto",
+        "uv_very_high": "Muito alto",
+        "uv_extreme": "Extremo",
+        "moon_title": "Fase da Lua",
+        "moonrise": "Nascer da lua",
+        "moonset": "Pôr da lua",
+        "moon_new": "Lua Nova",
+        "moon_waxing_crescent": "Lua Crescente Inicial",
+        "moon_first_quarter": "Quarto Crescente",
+        "moon_waxing_gibbous": "Crescente Gibosa",
+        "moon_full": "Lua Cheia",
+        "moon_waning_gibbous": "Minguante Gibosa",
+        "moon_last_quarter": "Quarto Minguante",
+        "moon_waning_crescent": "Lua Minguante Inicial",
+        "alerts_title": "Alertas e Condições Severas",
+        "alert_none": "Sem alertas severos estimados (tornado, furacão, calor ou frio extremo).",
+        "alert_tornado_high": "Alerta severo: condições convectivas compatíveis com possível tornado.",
+        "alert_tornado_watch": "Possibilidade: tempestade severa com rajadas (monitorar tornados).",
+        "alert_hurricane_high": "Alerta de furacão/ciclone: ventos intensos em área costeira.",
+        "alert_hurricane_watch": "Possibilidade ciclônica: vento forte e agitação marítima.",
+        "alert_heatwave": "Onda de calor: temperaturas/sensação muito elevadas nos próximos dias.",
+        "alert_coldwave": "Onda de frio: queda acentuada e frio intenso nos próximos dias.",
+        "alert_disclaimer": "Estimativa baseada em modelos meteorológicos; confirme avisos oficiais locais.",
         "sunrise": "Nascer do sol",
         "sunset": "Pôr do sol",
         "co2": "CO₂: {val} ppm",
@@ -122,9 +157,42 @@ I18N = {
         "rain": "Rain",
         "snow": "Snow",
         "wind": "Wind",
+        "wind_blowing_to": "Wind blowing toward {dir_label} ({deg}°)",
+        "wind_na": "Wind direction: --",
         "humidity": "Humidity",
         "pressure": "Pressure",
         "pressure_na": "Pressure: -- hPa",
+        "visibility": "Visibility",
+        "visibility_na": "Visibility: --",
+        "visibility_to_mi": "Show in mi",
+        "visibility_to_km": "Show in km",
+        "uv_index": "UV Index",
+        "uv_na": "UV Index: --",
+        "uv_low": "Low",
+        "uv_moderate": "Moderate",
+        "uv_high": "High",
+        "uv_very_high": "Very high",
+        "uv_extreme": "Extreme",
+        "moon_title": "Moon Phase",
+        "moonrise": "Moonrise",
+        "moonset": "Moonset",
+        "moon_new": "New Moon",
+        "moon_waxing_crescent": "Waxing Crescent",
+        "moon_first_quarter": "First Quarter",
+        "moon_waxing_gibbous": "Waxing Gibbous",
+        "moon_full": "Full Moon",
+        "moon_waning_gibbous": "Waning Gibbous",
+        "moon_last_quarter": "Last Quarter",
+        "moon_waning_crescent": "Waning Crescent",
+        "alerts_title": "Alerts & Severe Conditions",
+        "alert_none": "No severe alerts estimated (tornado, hurricane, heatwave, or cold wave).",
+        "alert_tornado_high": "Severe alert: convective conditions consistent with a possible tornado.",
+        "alert_tornado_watch": "Possibility: severe thunderstorm with gusts (monitor for tornadoes).",
+        "alert_hurricane_high": "Hurricane/cyclone alert: intense winds in a coastal area.",
+        "alert_hurricane_watch": "Cyclonic possibility: strong winds and rough seas.",
+        "alert_heatwave": "Heatwave: very high temperatures/feels-like over the coming days.",
+        "alert_coldwave": "Cold wave: sharp drop and extreme cold over the coming days.",
+        "alert_disclaimer": "Model-based estimate; verify official local advisories.",
         "sunrise": "Sunrise",
         "sunset": "Sunset",
         "co2": "CO₂: {val} ppm",
@@ -178,9 +246,42 @@ I18N = {
         "rain": "Lluvia",
         "snow": "Nieve",
         "wind": "Viento",
+        "wind_blowing_to": "Viento soplando hacia {dir_label} ({deg}°)",
+        "wind_na": "Dirección del viento: --",
         "humidity": "Humedad",
         "pressure": "Presión",
         "pressure_na": "Presión: -- hPa",
+        "visibility": "Visibilidad",
+        "visibility_na": "Visibilidad: --",
+        "visibility_to_mi": "Ver en mi",
+        "visibility_to_km": "Ver en km",
+        "uv_index": "Índice UV",
+        "uv_na": "Índice UV: --",
+        "uv_low": "Bajo",
+        "uv_moderate": "Moderado",
+        "uv_high": "Alto",
+        "uv_very_high": "Muy alto",
+        "uv_extreme": "Extremo",
+        "moon_title": "Fase Lunar",
+        "moonrise": "Salida de la luna",
+        "moonset": "Puesta de la luna",
+        "moon_new": "Luna Nueva",
+        "moon_waxing_crescent": "Luna Creciente",
+        "moon_first_quarter": "Cuarto Creciente",
+        "moon_waxing_gibbous": "Gibosa Creciente",
+        "moon_full": "Luna Llena",
+        "moon_waning_gibbous": "Gibosa Menguante",
+        "moon_last_quarter": "Cuarto Menguante",
+        "moon_waning_crescent": "Luna Menguante",
+        "alerts_title": "Alertas y Condiciones Severas",
+        "alert_none": "Sin alertas severas estimadas (tornado, huracán, calor o frío extremo).",
+        "alert_tornado_high": "Alerta severa: condiciones convectivas compatibles con posible tornado.",
+        "alert_tornado_watch": "Posibilidad: tormenta severa con ráfagas (vigilar tornados).",
+        "alert_hurricane_high": "Alerta de huracán/ciclón: vientos intensos en zona costera.",
+        "alert_hurricane_watch": "Posibilidad ciclónica: viento fuerte y oleaje.",
+        "alert_heatwave": "Ola de calor: temperaturas/sensación muy altas en los próximos días.",
+        "alert_coldwave": "Ola de frío: descenso brusco y frío intenso en los próximos días.",
+        "alert_disclaimer": "Estimación basada en modelos meteorológicos; verifica avisos oficiales locales.",
         "sunrise": "Amanecer",
         "sunset": "Atardecer",
         "co2": "CO₂: {val} ppm",
@@ -234,9 +335,42 @@ I18N = {
         "rain": "Pluie",
         "snow": "Neige",
         "wind": "Vent",
+        "wind_blowing_to": "Vent soufflant vers {dir_label} ({deg}°)",
+        "wind_na": "Direction du vent : --",
         "humidity": "Humidité",
         "pressure": "Pression",
         "pressure_na": "Pression : -- hPa",
+        "visibility": "Visibilité",
+        "visibility_na": "Visibilité : --",
+        "visibility_to_mi": "Voir en mi",
+        "visibility_to_km": "Voir en km",
+        "uv_index": "Indice UV",
+        "uv_na": "Indice UV : --",
+        "uv_low": "Faible",
+        "uv_moderate": "Modéré",
+        "uv_high": "Élevé",
+        "uv_very_high": "Très élevé",
+        "uv_extreme": "Extrême",
+        "moon_title": "Phase de la Lune",
+        "moonrise": "Lever de lune",
+        "moonset": "Coucher de lune",
+        "moon_new": "Nouvelle Lune",
+        "moon_waxing_crescent": "Premier Croissant",
+        "moon_first_quarter": "Premier Quartier",
+        "moon_waxing_gibbous": "Gibbeuse Croissante",
+        "moon_full": "Pleine Lune",
+        "moon_waning_gibbous": "Gibbeuse Décroissante",
+        "moon_last_quarter": "Dernier Quartier",
+        "moon_waning_crescent": "Dernier Croissant",
+        "alerts_title": "Alertes & Conditions Sévères",
+        "alert_none": "Aucune alerte sévère estimée (tornade, ouragan, canicule ou vague de froid).",
+        "alert_tornado_high": "Alerte sévère : conditions convectives compatibles avec une tornade.",
+        "alert_tornado_watch": "Possibilité : orage violent avec rafales (surveiller les tornades).",
+        "alert_hurricane_high": "Alerte ouragan/cyclone : vents violents sur le littoral.",
+        "alert_hurricane_watch": "Risque cyclonique : vent fort et mer agitée.",
+        "alert_heatwave": "Canicule : températures/ressenti très élevés dans les prochains jours.",
+        "alert_coldwave": "Vague de froid : chute marquée et froid intense dans les prochains jours.",
+        "alert_disclaimer": "Estimation basée sur des modèles météo ; vérifiez les alertes officielles.",
         "sunrise": "Lever du soleil",
         "sunset": "Coucher du soleil",
         "co2": "CO₂ : {val} ppm",
@@ -370,6 +504,207 @@ def get_sun_times(lat: float, lon: float, weather_data: dict | None = None) -> t
     return ("--:--", "--:--")
 
 
+def _compass_label(deg: float) -> str:
+    dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+    idx = int(((deg % 360) + 22.5) // 45) % 8
+    return dirs[idx]
+
+
+def _uv_label(uv: float | None, lang: str) -> str:
+    if uv is None:
+        return tr(lang, "uv_na")
+    val = round(float(uv), 1)
+    if uv < 3:
+        status = tr(lang, "uv_low")
+    elif uv < 6:
+        status = tr(lang, "uv_moderate")
+    elif uv < 8:
+        status = tr(lang, "uv_high")
+    elif uv < 11:
+        status = tr(lang, "uv_very_high")
+    else:
+        status = tr(lang, "uv_extreme")
+    return f"{tr(lang, 'uv_index')}: {val} ({status})"
+
+
+def _compute_moon_phase(dt_utc: datetime) -> tuple[str, str]:
+    """Retorna (emoji, i18n_key) para a fase lunar aproximada."""
+    ref = datetime(2000, 1, 6, 18, 14, tzinfo=timezone.utc)
+    synodic_month = 29.53058867
+    days = (dt_utc - ref).total_seconds() / 86400.0
+    phase = (days % synodic_month) / synodic_month
+    if phase < 0.03 or phase >= 0.97:
+        return ("🌑", "moon_new")
+    if phase < 0.22:
+        return ("🌒", "moon_waxing_crescent")
+    if phase < 0.28:
+        return ("🌓", "moon_first_quarter")
+    if phase < 0.47:
+        return ("🌔", "moon_waxing_gibbous")
+    if phase < 0.53:
+        return ("🌕", "moon_full")
+    if phase < 0.72:
+        return ("🌖", "moon_waning_gibbous")
+    if phase < 0.78:
+        return ("🌗", "moon_last_quarter")
+    return ("🌘", "moon_waning_crescent")
+
+
+def _fallback_moon_times(lat: float, lon: float, tz_name: str | None) -> tuple[str, str]:
+    """Fallback via API pública de efemérides (sunrise-sunset.org) caso a Open-Meteo não envie lua."""
+    try:
+        resp = requests.get(
+            "https://api.sunrise-sunset.org/json",
+            params={"lat": lat, "lng": lon, "formatted": 0},
+            timeout=5,
+        )
+        if resp.ok:
+            res = resp.json().get("results") or {}
+            tz = ZoneInfo(tz_name) if tz_name else timezone.utc
+
+            def _fmt(iso_utc: str | None) -> str:
+                if not iso_utc:
+                    return "--:--"
+                dt_obj = datetime.fromisoformat(iso_utc.replace("Z", "+00:00")).astimezone(tz)
+                return dt_obj.strftime("%H:%M")
+
+            return (_fmt(res.get("moonrise")), _fmt(res.get("moonset")))
+    except Exception:
+        pass
+    return ("--:--", "--:--")
+
+
+def get_weather_extras(lat: float, lon: float, is_coastal: bool) -> dict:
+    """Busca UV máximo, visibilidade atual (m), direção/rajada do vento e nascente/poente da lua."""
+    cache_key = (round(float(lat), 2), round(float(lon), 2))
+    cached = _EXTRAS_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    extras = {
+        "uv_max": None,
+        "visibility_m": None,
+        "wind_dir_from": None,
+        "wind_gusts_kmh": None,
+        "moonrise": "--:--",
+        "moonset": "--:--",
+        "daily_max_c": [],
+        "daily_min_c": [],
+        "daily_codes": [],
+        "max_wave_m": None,
+    }
+    tz_name = _resolve_tz_name(lat, lon)
+
+    try:
+        resp = requests.get(
+            "https://api.open-meteo.com/v1/forecast",
+            params={
+                "latitude": lat,
+                "longitude": lon,
+                "current": "wind_direction_10m,wind_gusts_10m,weather_code",
+                "hourly": "visibility,uv_index",
+                "daily": "uv_index_max,temperature_2m_max,temperature_2m_min,weather_code,moonrise,moonset",
+                "timezone": "auto",
+                "forecast_days": 5,
+            },
+            timeout=6,
+        )
+        if resp.ok:
+            payload = resp.json()
+            cur = payload.get("current") or {}
+            hourly = payload.get("hourly") or {}
+            daily = payload.get("daily") or {}
+
+            if cur.get("wind_direction_10m") is not None:
+                extras["wind_dir_from"] = float(cur["wind_direction_10m"])
+            if cur.get("wind_gusts_10m") is not None:
+                extras["wind_gusts_kmh"] = float(cur["wind_gusts_10m"])
+
+            vis_list = hourly.get("visibility") or []
+            for v in vis_list:
+                if v is not None:
+                    extras["visibility_m"] = float(v)
+                    break
+
+            uv_daily = daily.get("uv_index_max") or []
+            if uv_daily and uv_daily[0] is not None:
+                extras["uv_max"] = float(uv_daily[0])
+            else:
+                uv_hourly = [v for v in (hourly.get("uv_index") or []) if v is not None]
+                if uv_hourly:
+                    extras["uv_max"] = max(float(v) for v in uv_hourly[:24])
+
+            extras["daily_max_c"] = [v for v in (daily.get("temperature_2m_max") or []) if v is not None]
+            extras["daily_min_c"] = [v for v in (daily.get("temperature_2m_min") or []) if v is not None]
+            extras["daily_codes"] = [v for v in (daily.get("weather_code") or []) if v is not None]
+
+            mr_list = daily.get("moonrise") or []
+            ms_list = daily.get("moonset") or []
+            mr_hm = _format_iso_hm(mr_list[0]) if mr_list else "--:--"
+            ms_hm = _format_iso_hm(ms_list[0]) if ms_list else "--:--"
+            if mr_hm == "--:--" and ms_hm == "--:--":
+                mr_hm, ms_hm = _fallback_moon_times(lat, lon, tz_name)
+            extras["moonrise"] = mr_hm
+            extras["moonset"] = ms_hm
+    except Exception:
+        pass
+
+    if is_coastal:
+        try:
+            marine = get_marine_tide(lat, lon)
+            if marine and marine.get("wave_height") is not None:
+                extras["max_wave_m"] = float(marine["wave_height"])
+        except Exception:
+            pass
+
+    _EXTRAS_CACHE[cache_key] = extras
+    return extras
+
+
+def build_weather_alerts(city, cur_c: dict, extras: dict, lang: str) -> list[tuple[str, ft.Color]]:
+    """Retorna lista de (mensagem, cor_fundo) para alertas/possibilidades meteorológicas."""
+    alerts: list[tuple[str, ft.Color]] = []
+    code = int(cur_c.get("weather_code") or 0)
+    wind_kmh = float(cur_c.get("wind_speed_10m") or 0.0)
+    gusts_kmh = float(extras.get("wind_gusts_kmh") or wind_kmh)
+    temp_c = float(cur_c.get("temperature_2m") or 0.0)
+    apparent_c = float(cur_c.get("apparent_temperature") or temp_c)
+    is_coastal = bool(city.get("coastal", False))
+    lat = abs(float(city.get("lat") or 0.0))
+    wave_m = extras.get("max_wave_m")
+
+    # Tornados / tempestades severas
+    if code in (96, 99) and gusts_kmh >= 85:
+        alerts.append((f"🌪️ {tr(lang, 'alert_tornado_high')}", ft.Colors.RED_900))
+    elif code >= 95 and gusts_kmh >= 65:
+        alerts.append((f"🌪️ {tr(lang, 'alert_tornado_watch')}", ft.Colors.DEEP_ORANGE_900))
+
+    # Furacões / ciclones tropicais (estimativa costeira + ventos intensos)
+    tropical_band = lat <= 35.0
+    if is_coastal and gusts_kmh >= 118 and tropical_band:
+        alerts.append((f"🌀 {tr(lang, 'alert_hurricane_high')}", ft.Colors.RED_900))
+    elif is_coastal and (gusts_kmh >= 85 or (wave_m is not None and wave_m >= 5.0)):
+        alerts.append((f"🌀 {tr(lang, 'alert_hurricane_watch')}", ft.Colors.BLUE_900))
+
+    # Onda de calor / onda de frio
+    max_list = extras.get("daily_max_c") or []
+    min_list = extras.get("daily_min_c") or []
+    peak_max = max([temp_c, apparent_c, *max_list]) if (max_list or temp_c) else temp_c
+    low_min = min([temp_c, apparent_c, *min_list]) if (min_list or temp_c) else temp_c
+    hot_days = sum(1 for v in max_list[:3] if v >= 35.0)
+    cold_days = sum(1 for v in min_list[:3] if v <= 0.0)
+
+    if peak_max >= 38.0 or hot_days >= 2:
+        alerts.append((f"🔥 {tr(lang, 'alert_heatwave')}", ft.Colors.AMBER_900))
+    if low_min <= -5.0 or cold_days >= 2:
+        alerts.append((f"🥶 {tr(lang, 'alert_coldwave')}", ft.Colors.INDIGO_900))
+
+    if not alerts:
+        alerts.append((f"✅ {tr(lang, 'alert_none')}", ft.Colors.SURFACE_CONTAINER_HIGHEST))
+
+    return alerts
+
+
 def build_sun_badge(mode: str) -> ft.Container:
     """Desenho compacto de nascer ('rise') ou pôr ('set') do sol usando Stack/Container."""
     is_rise = mode == "rise"
@@ -453,6 +788,7 @@ def main(page: ft.Page):
     cities = load_cities()
     state = {
         "unit": "celsius",
+        "visibility_unit": "km",
         "lang": "pt",
         "selected_city": None,
         "temps_map": {},
@@ -781,6 +1117,7 @@ def main(page: ft.Page):
         def worker():
             try:
                 prefetch_cache.clear()
+                _EXTRAS_CACHE.clear()
                 render_cities()
                 now_str = datetime.now().strftime("%H:%M:%S")
                 show_toast(tr(lang(), "updated_at", time=now_str))
@@ -796,6 +1133,7 @@ def main(page: ft.Page):
     def render_details_view(city, replace_top: bool = False):
         l = lang()
         unit = state["unit"]
+        vis_unit = state["visibility_unit"]
         unit_sym = "°F" if unit == "fahrenheit" else "°C"
         wind_sym = "mph" if unit == "fahrenheit" else "km/h"
 
@@ -806,6 +1144,37 @@ def main(page: ft.Page):
         cur_c = data_c["current"]
         daily = data["daily"]
 
+        is_coastal = bool(city.get("coastal", False)) or detect_coastal(city["lat"], city["lon"])
+        if is_coastal:
+            city["coastal"] = True
+
+        extras = get_weather_extras(city["lat"], city["lon"], is_coastal)
+
+        # Alertas e condições severas
+        alerts_items = build_weather_alerts(city, cur_c, extras, l)
+        alerts_card = ft.Container(
+            padding=ft.Padding.only(left=12, right=12, top=10, bottom=10),
+            border_radius=10,
+            bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
+            content=ft.Column(
+                spacing=6,
+                controls=[
+                    ft.Text(f"⚠️ {tr(l, 'alerts_title')}", size=14, weight=ft.FontWeight.BOLD),
+                    *[
+                        ft.Container(
+                            padding=ft.Padding.only(left=10, right=10, top=6, bottom=6),
+                            border_radius=8,
+                            bgcolor=bg,
+                            content=ft.Text(msg, size=13, weight=ft.FontWeight.W_500),
+                        )
+                        for msg, bg in alerts_items
+                    ],
+                    ft.Text(tr(l, "alert_disclaimer"), size=11, color=ft.Colors.GREY_400, italic=True),
+                ],
+            ),
+        )
+
+        # Nascer e pôr do sol
         sunrise_hm, sunset_hm = get_sun_times(city["lat"], city["lon"], data)
         sun_card = ft.Container(
             padding=ft.Padding.only(left=12, right=12, top=10, bottom=10),
@@ -849,6 +1218,122 @@ def main(page: ft.Page):
             ),
         )
 
+        # Fase da lua + nascente e poente da lua
+        moon_emoji, moon_key = _compute_moon_phase(datetime.now(timezone.utc))
+        moon_card = ft.Container(
+            padding=ft.Padding.only(left=12, right=12, top=10, bottom=10),
+            border_radius=10,
+            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+            content=ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    ft.Row(
+                        spacing=10,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[
+                            ft.Text(moon_emoji, size=30),
+                            ft.Column(
+                                spacing=1,
+                                tight=True,
+                                controls=[
+                                    ft.Text(tr(l, "moon_title"), size=12, color=ft.Colors.GREY_300),
+                                    ft.Text(tr(l, moon_key), size=15, weight=ft.FontWeight.W_600),
+                                ],
+                            ),
+                        ],
+                    ),
+                    ft.Row(
+                        spacing=14,
+                        controls=[
+                            ft.Column(
+                                spacing=1,
+                                tight=True,
+                                horizontal_alignment=ft.CrossAxisAlignment.END,
+                                controls=[
+                                    ft.Text(f"🌙↑ {tr(l, 'moonrise')}", size=11, color=ft.Colors.GREY_300),
+                                    ft.Text(extras.get("moonrise", "--:--"), size=14, weight=ft.FontWeight.W_600),
+                                ],
+                            ),
+                            ft.Column(
+                                spacing=1,
+                                tight=True,
+                                horizontal_alignment=ft.CrossAxisAlignment.END,
+                                controls=[
+                                    ft.Text(f"🌙↓ {tr(l, 'moonset')}", size=11, color=ft.Colors.GREY_300),
+                                    ft.Text(extras.get("moonset", "--:--"), size=14, weight=ft.FontWeight.W_600),
+                                ],
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+        )
+
+        # Direção do vento (para onde sopra)
+        wind_dir_from = extras.get("wind_dir_from")
+        if wind_dir_from is not None:
+            wind_to_deg = (float(wind_dir_from) + 180.0) % 360.0
+            wind_to_label = _compass_label(wind_to_deg)
+            wind_dir_row = ft.Row(
+                spacing=8,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    ft.Container(
+                        rotate=math.radians(wind_to_deg),
+                        content=ft.Icon(ft.Icons.NAVIGATION, size=18, color=ft.Colors.CYAN_300),
+                    ),
+                    ft.Text(
+                        tr(l, "wind_blowing_to", dir_label=wind_to_label, deg=round(wind_to_deg)),
+                        size=14,
+                        weight=ft.FontWeight.W_500,
+                    ),
+                ],
+            )
+        else:
+            wind_dir_row = ft.Text(tr(l, "wind_na"), size=14)
+
+        # Visibilidade em km com botão para alternar para milhas
+        vis_m = extras.get("visibility_m")
+        if vis_m is not None:
+            vis_km = float(vis_m) / 1000.0
+            if vis_unit == "mi":
+                vis_val = f"{vis_km * 0.621371:.1f} mi"
+                toggle_vis_label = tr(l, "visibility_to_km")
+            else:
+                vis_val = f"{vis_km:.1f} km"
+                toggle_vis_label = tr(l, "visibility_to_mi")
+            vis_text = f"👁️ {tr(l, 'visibility')}: {vis_val}"
+        else:
+            vis_text = f"👁️ {tr(l, 'visibility_na')}"
+            toggle_vis_label = tr(l, "visibility_to_mi")
+
+        def toggle_visibility_unit(e):
+            state["visibility_unit"] = "mi" if state["visibility_unit"] == "km" else "km"
+            render_details_view(city, replace_top=True)
+
+        visibility_card = ft.Container(
+            padding=ft.Padding.only(left=12, right=8, top=6, bottom=6),
+            border_radius=10,
+            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+            content=ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    ft.Text(vis_text, size=14, weight=ft.FontWeight.W_500),
+                    ft.TextButton(content=toggle_vis_label, on_click=toggle_visibility_unit),
+                ],
+            ),
+        )
+
+        # Índice UV
+        uv_card = ft.Container(
+            padding=ft.Padding.only(left=12, right=12, top=10, bottom=10),
+            border_radius=10,
+            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+            content=ft.Text(f"☀️ {_uv_label(extras.get('uv_max'), l)}", size=14, weight=ft.FontWeight.W_600),
+        )
+
         icon_str = get_weather_icon(
             cur.get("weather_code", 0),
             cur.get("is_day", 1),
@@ -888,9 +1373,7 @@ def main(page: ft.Page):
         )
 
         marine_controls = []
-        is_coastal = bool(city.get("coastal", False)) or detect_coastal(city["lat"], city["lon"])
         if is_coastal:
-            city["coastal"] = True
             marine = get_marine_tide(city["lat"], city["lon"])
             if marine:
                 surf_status = get_surf_condition(marine)
@@ -1014,6 +1497,7 @@ def main(page: ft.Page):
                             tr(l, "feels_like", temp=round(cur["apparent_temperature"]), unit=unit_sym),
                             size=16,
                         ),
+                        alerts_card,
                         ft.Row(
                             spacing=16,
                             wrap=True,
@@ -1023,6 +1507,7 @@ def main(page: ft.Page):
                                 ft.Text(f"💨 {tr(l, 'wind')}: {cur['wind_speed_10m']} {wind_sym}"),
                             ],
                         ),
+                        wind_dir_row,
                         ft.Row(
                             spacing=16,
                             wrap=True,
@@ -1035,7 +1520,10 @@ def main(page: ft.Page):
                                 ),
                             ],
                         ),
+                        uv_card,
+                        visibility_card,
                         sun_card,
+                        moon_card,
                         air_card,
                         *marine_controls,
                         ft.Container(
