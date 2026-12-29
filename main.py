@@ -17,14 +17,17 @@ from globe import generate_globe_html
 
 CITIES_FILE = Path(__file__).parent / "cities.json"
 
+
 def load_cities():
     if CITIES_FILE.exists():
         return json.loads(CITIES_FILE.read_text(encoding="utf-8"))
     CITIES_FILE.write_text(json.dumps(DEFAULT_CITIES, ensure_ascii=False, indent=2), encoding="utf-8")
     return list(DEFAULT_CITIES)
 
+
 def save_cities(cities):
     CITIES_FILE.write_text(json.dumps(cities, ensure_ascii=False, indent=2), encoding="utf-8")
+
 
 def main(page: ft.Page):
     page.title = "Clima Mundial"
@@ -40,12 +43,16 @@ def main(page: ft.Page):
     prefetch_cache = {}
     selected_search_item = {"data": None}
     cards_map = {}
+    card_refs = {}
 
     cities_list_view = ft.ListView(expand=True, spacing=8, padding=12)
     globe_status = ft.Text("", size=13, color=ft.Colors.GREY_400)
 
     def city_key(city):
         return f"{city['lat']},{city['lon']}"
+
+    def sort_cities_inplace():
+        cities.sort(key=lambda c: (0 if c.get("pinned") else 1))
 
     def update_globe_async():
         unit_sym = "°F" if state["unit"] == "fahrenheit" else "°C"
@@ -64,6 +71,7 @@ def main(page: ft.Page):
         key = city_key(city)
         cities = [c for c in cities if city_key(c) != key]
         state["temps_map"].pop(key, None)
+        card_refs.pop(key, None)
 
         card = cards_map.pop(key, None)
         if card and card in cities_list_view.controls:
@@ -73,18 +81,80 @@ def main(page: ft.Page):
         save_cities(cities)
         update_globe_async()
 
+    def pin_city_to_top(city):
+        nonlocal cities
+        key = city_key(city)
+        target = None
+        remaining = []
+        for c in cities:
+            if city_key(c) == key:
+                target = dict(c)
+                target["pinned"] = True
+            else:
+                remaining.append(c)
+        if target is None:
+            return
+        cities = [target] + remaining
+        sort_cities_inplace()
+        save_cities(cities)
+        render_cities()
+
     def build_city_card(city, temp_str, icon_str="🌡️"):
-        return ft.Card(
+        key = city_key(city)
+        threshold = 110.0
+        drag_x = 0.0
+        is_pinned = bool(city.get("pinned", False))
+
+        icon_text = ft.Text(icon_str, size=24)
+        temp_text = ft.Text(temp_str, size=20, weight=ft.FontWeight.W_600)
+        card_refs[key] = (icon_text, temp_text)
+
+        background = ft.Container(
+            border_radius=12,
+            padding=ft.padding.symmetric(horizontal=18),
+            bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
+            content=ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    ft.Row(
+                        spacing=6,
+                        controls=[
+                            ft.Icon(ft.Icons.PUSH_PIN, color=ft.Colors.WHITE, size=20),
+                            ft.Text("Fixar no topo", color=ft.Colors.WHITE, weight=ft.FontWeight.BOLD),
+                        ],
+                    ),
+                    ft.Row(
+                        spacing=6,
+                        controls=[
+                            ft.Text("Remover", color=ft.Colors.WHITE, weight=ft.FontWeight.BOLD),
+                            ft.Icon(ft.Icons.DELETE_OUTLINE, color=ft.Colors.WHITE, size=20),
+                        ],
+                    ),
+                ],
+            ),
+        )
+
+        card = ft.Card(
+            margin=0,
             content=ft.ListTile(
-                title=ft.Text(city["name"], weight=ft.FontWeight.BOLD, size=18),
+                title=ft.Row(
+                    spacing=6,
+                    controls=[
+                        ft.Icon(ft.Icons.PUSH_PIN, size=16, color=ft.Colors.AMBER_300)
+                        if is_pinned
+                        else ft.Container(width=0),
+                        ft.Text(city["name"], weight=ft.FontWeight.BOLD, size=18),
+                    ],
+                ),
                 subtitle=ft.Text(city.get("country", "")),
                 trailing=ft.Row(
                     tight=True,
                     spacing=6,
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     controls=[
-                        ft.Text(icon_str, size=24),
-                        ft.Text(temp_str, size=20, weight=ft.FontWeight.W_600),
+                        icon_text,
+                        temp_text,
                         ft.IconButton(
                             icon=ft.Icons.DELETE_OUTLINE,
                             icon_color=ft.Colors.RED_300,
@@ -99,7 +169,61 @@ def main(page: ft.Page):
                     ],
                 ),
                 on_click=lambda e, c=city: open_details(c),
-            )
+            ),
+        )
+
+        foreground = ft.Container(
+            content=card,
+            offset=ft.Offset(0, 0),
+            animate_offset=ft.Animation(180, ft.AnimationCurve.EASE_OUT),
+        )
+
+        def on_pan_start(e: ft.DragStartEvent):
+            nonlocal drag_x
+            drag_x = 0.0
+
+        def on_pan_update(e: ft.DragUpdateEvent):
+            nonlocal drag_x
+            drag_x += e.delta_x
+            clamped = max(-180.0, min(180.0, drag_x))
+            foreground.offset = ft.Offset(clamped / 320.0, 0)
+
+            if drag_x >= threshold:
+                background.bgcolor = ft.Colors.BLUE_700
+            elif drag_x <= -threshold:
+                background.bgcolor = ft.Colors.RED_700
+            else:
+                background.bgcolor = ft.Colors.SURFACE_CONTAINER_LOW
+
+            page.update()
+
+        def on_pan_end(e: ft.DragEndEvent):
+            nonlocal drag_x
+            triggered_right = drag_x >= threshold
+            triggered_left = drag_x <= -threshold
+
+            drag_x = 0.0
+            foreground.offset = ft.Offset(0, 0)
+            background.bgcolor = ft.Colors.SURFACE_CONTAINER_LOW
+            page.update()
+
+            if triggered_right:
+                pin_city_to_top(city)
+            elif triggered_left:
+                remove_city(city)
+
+        gesture = ft.GestureDetector(
+            content=foreground,
+            on_pan_start=on_pan_start,
+            on_pan_update=on_pan_update,
+            on_pan_end=on_pan_end,
+        )
+
+        return ft.Container(
+            key=key,
+            clip_behavior=ft.ClipBehavior.HARD_EDGE,
+            border_radius=12,
+            content=ft.Stack(controls=[background, gesture]),
         )
 
     def prefetch_summary(item):
@@ -129,16 +253,19 @@ def main(page: ft.Page):
             icon_str = "🌡️"
             state["temps_map"][key] = None
 
-        card = cards_map.get(key)
-        if card:
-            card.content.trailing.controls[0].value = icon_str
-            card.content.trailing.controls[1].value = temp_str
+        refs = card_refs.get(key)
+        if refs:
+            icon_text, temp_text = refs
+            icon_text.value = icon_str
+            temp_text.value = temp_str
             page.update()
         update_globe_async()
 
     def render_cities():
+        sort_cities_inplace()
         cities_list_view.controls.clear()
         cards_map.clear()
+        card_refs.clear()
         unit = state["unit"]
         unit_sym = "°F" if unit == "fahrenheit" else "°C"
         new_temps_map = {}
@@ -196,7 +323,6 @@ def main(page: ft.Page):
             is_coastal=city.get("coastal", False),
         )
 
-        # Consulta maré / ondas para cidades litorâneas (a nível mundial)
         marine_controls = []
         if city.get("coastal", False):
             marine = get_marine_tide(city["lat"], city["lon"])
@@ -318,7 +444,6 @@ def main(page: ft.Page):
         )
         page.update()
 
-    # Diálogo de busca híbrida (RMSP local em 0 ms + OpenStreetMap RMSP + Mundo)
     search_results = ft.ListView(height=240, spacing=2)
     search_status = ft.Text("Digite pelo menos 2 letras...", size=12, color=ft.Colors.GREY_400)
     search_tiles = []
@@ -424,6 +549,7 @@ def main(page: ft.Page):
             "lat": item["lat"],
             "lon": item["lon"],
             "coastal": item["coastal"],
+            "pinned": False,
         }
         key = city_key(new_city)
         unit = state["unit"]
