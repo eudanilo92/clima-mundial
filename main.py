@@ -46,6 +46,16 @@ def save_cities(cities):
     CITIES_FILE.write_text(json.dumps(cities, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def extract_drag_delta_x(e: ft.DragUpdateEvent) -> float:
+    local_delta = getattr(e, "local_delta", None)
+    if local_delta is not None and getattr(local_delta, "x", None) is not None:
+        return float(local_delta.x)
+    delta = getattr(e, "delta", None)
+    if delta is not None and getattr(delta, "x", None) is not None:
+        return float(delta.x)
+    return float(getattr(e, "delta_x", 0.0) or 0.0)
+
+
 def resolve_city_photo_url(city_name: str) -> str | None:
     """Busca foto da cidade via Wikipedia REST API (com cache e fallback para capitais conhecidas)."""
     key = (city_name or "").strip().lower()
@@ -155,7 +165,7 @@ def main(page: ft.Page):
     prefetch_cache = {}
     selected_search_item = {"data": None}
     cards_map = {}
-    card_tiles_map = {}
+    card_wrappers_map = {}
     card_refs = {}
     anim_tasks = []
     bg_anim_task = {"task": None}
@@ -321,8 +331,8 @@ def main(page: ft.Page):
 
     def sync_selected_card_highlight():
         active_key = state["preview_city_key"]
-        for k, tile in card_tiles_map.items():
-            tile.bgcolor = "#1e293bCC" if k == active_key else "#0f172aB8"
+        for k, wrapper in card_wrappers_map.items():
+            wrapper.bgcolor = "#1e293bCC" if k == active_key else "#0f172aB8"
         page.update()
 
     def handle_city_card_tap(city: dict):
@@ -434,7 +444,7 @@ def main(page: ft.Page):
         state["temps_map"].pop(key, None)
         state["summary_map"].pop(key, None)
         card_refs.pop(key, None)
-        card_tiles_map.pop(key, None)
+        card_wrappers_map.pop(key, None)
         if state["preview_city_key"] == key:
             state["preview_city_key"] = None
             state["active_photo_url"] = None
@@ -447,24 +457,6 @@ def main(page: ft.Page):
 
         save_cities(cities)
         update_globe_async()
-
-    def pin_city_to_top(city):
-        nonlocal cities
-        key = city_key(city)
-        target = None
-        remaining = []
-        for c in cities:
-            if city_key(c) == key:
-                target = dict(c)
-                target["pinned"] = True
-            else:
-                remaining.append(c)
-        if target is None:
-            return
-        cities = [target] + remaining
-        sort_cities_inplace()
-        save_cities(cities)
-        render_cities()
 
     def build_city_card(city, temp_str, icon_str="🌡️", code=0, is_day=1, temp_val=None, local_time_str=""):
         key = city_key(city)
@@ -510,7 +502,6 @@ def main(page: ft.Page):
         )
 
         tile = ft.ListTile(
-            bgcolor="#1e293bCC" if is_selected else "#0f172aB8",
             title=ft.Row(
                 spacing=6,
                 controls=[
@@ -543,13 +534,19 @@ def main(page: ft.Page):
             ),
             on_click=lambda e, c=city: handle_city_card_tap(c),
         )
-        card_tiles_map[key] = tile
+
+        tile_wrapper = ft.Container(
+            bgcolor="#1e293bCC" if is_selected else "#0f172aB8",
+            border_radius=12,
+            content=tile,
+        )
+        card_wrappers_map[key] = tile_wrapper
 
         card = ft.Card(
             margin=0,
             bgcolor=ft.Colors.TRANSPARENT,
             elevation=0,
-            content=tile,
+            content=tile_wrapper,
         )
 
         foreground = ft.Container(
@@ -564,7 +561,7 @@ def main(page: ft.Page):
 
         def on_pan_update(e: ft.DragUpdateEvent):
             nonlocal drag_x
-            drag_x += e.delta_x
+            drag_x += extract_drag_delta_x(e)
             clamped = max(-180.0, min(0.0, drag_x))
             foreground.offset = ft.Offset(clamped / 320.0, 0)
             background.bgcolor = ft.Colors.RED_700 if drag_x <= -threshold else ft.Colors.RED_900
@@ -638,7 +635,7 @@ def main(page: ft.Page):
         sort_cities_inplace()
         cities_list_view.controls.clear()
         cards_map.clear()
-        card_tiles_map.clear()
+        card_wrappers_map.clear()
         card_refs.clear()
         unit = state["unit"]
         unit_sym = "°F" if unit == "fahrenheit" else "°C"
@@ -814,26 +811,22 @@ def main(page: ft.Page):
         details_bg_controls = []
         if photo_url:
             details_bg_controls.append(
-                ft.Positioned(
-                    left=0,
-                    top=0,
-                    right=0,
-                    bottom=0,
-                    content=ft.Image(src=photo_url, fit=ft.BoxFit.COVER, opacity=0.45),
+                ft.Image(
+                    src=photo_url,
+                    fit=ft.BoxFit.COVER,
+                    opacity=0.45,
+                    width=float("inf"),
+                    height=float("inf"),
                 )
             )
         details_bg_controls.append(
-            ft.Positioned(
-                left=0,
-                top=0,
-                right=0,
-                bottom=0,
-                content=ft.Container(
-                    gradient=ft.LinearGradient(
-                        begin=ft.Alignment.TOP_CENTER,
-                        end=ft.Alignment.BOTTOM_CENTER,
-                        colors=[f"{top_c}C8", f"{bot_c}F0"],
-                    )
+            ft.Container(
+                width=float("inf"),
+                height=float("inf"),
+                gradient=ft.LinearGradient(
+                    begin=ft.Alignment.TOP_CENTER,
+                    end=ft.Alignment.BOTTOM_CENTER,
+                    colors=[f"{top_c}C8", f"{bot_c}F0"],
                 ),
             )
         )
@@ -1107,27 +1100,21 @@ def main(page: ft.Page):
     cities_tab_content = ft.Stack(
         expand=True,
         controls=[
-            ft.Positioned(left=0, top=0, right=0, bottom=0, content=bg_image),
-            ft.Positioned(left=0, top=0, right=0, bottom=0, content=bg_gradient_overlay),
-            ft.Positioned(left=0, top=0, right=0, bottom=0, content=bg_lightning),
+            bg_image,
+            bg_gradient_overlay,
+            bg_lightning,
             bg_rain_1,
             bg_rain_2,
             bg_rain_3,
             bg_star_1,
             bg_star_2,
-            ft.Positioned(
-                left=0,
-                top=0,
-                right=0,
-                bottom=0,
-                content=ft.Column(
-                    expand=True,
-                    spacing=4,
-                    controls=[
-                        preview_banner,
-                        cities_list_view,
-                    ],
-                ),
+            ft.Column(
+                expand=True,
+                spacing=4,
+                controls=[
+                    preview_banner,
+                    cities_list_view,
+                ],
             ),
         ],
     )
