@@ -1253,6 +1253,23 @@ def main(page: ft.Page):
         url="/globe_view.html",
     )
 
+    add_city_label = ft.Text(tr(lang(), "add_city"), size=12, weight=ft.FontWeight.W_500)
+    add_city_button = ft.Container(
+        padding=ft.Padding.only(left=10, right=12, top=6, bottom=6),
+        on_click=open_search,
+        ink=True,
+        border_radius=8,
+        content=ft.Row(
+            spacing=6,
+            tight=True,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            controls=[
+                ft.Icon(ft.Icons.ADD, size=20),
+                add_city_label,
+            ],
+        ),
+    )
+
     tabs = ft.Tabs(
         selected_index=0,
         length=2,
@@ -1261,7 +1278,16 @@ def main(page: ft.Page):
         content=ft.Column(
             expand=True,
             controls=[
-                ft.TabBar(tabs=[tab_cities, tab_globe]),
+                ft.Row(
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    controls=[
+                        ft.Container(
+                            expand=True,
+                            content=ft.TabBar(tabs=[tab_cities, tab_globe]),
+                        ),
+                        add_city_button,
+                    ],
+                ),
                 ft.TabBarView(
                     expand=True,
                     controls=[
@@ -1293,23 +1319,6 @@ def main(page: ft.Page):
         tooltip=tr(lang(), "refresh_tooltip"),
         icon_color=ft.Colors.GREY_300,
         on_click=refresh_cities_now,
-    )
-
-    add_city_label = ft.Text(tr(lang(), "add_city"), size=10, weight=ft.FontWeight.W_500)
-    add_city_button = ft.Container(
-        padding=ft.Padding.only(right=8, top=2, bottom=2),
-        on_click=open_search,
-        ink=True,
-        border_radius=8,
-        content=ft.Column(
-            spacing=0,
-            tight=True,
-            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-            controls=[
-                ft.Icon(ft.Icons.ADD, size=24),
-                add_city_label,
-            ],
-        ),
     )
 
     def apply_language_ui():
@@ -1388,7 +1397,6 @@ def main(page: ft.Page):
         toolbar_height=76,
         actions=[
             refresh_icon_btn,
-            add_city_button,
             ft.Container(
                 padding=ft.Padding.only(right=10),
                 alignment=ft.Alignment.CENTER,
