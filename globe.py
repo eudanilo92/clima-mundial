@@ -90,27 +90,51 @@ def _strip_accents(text: str) -> str:
 
 
 def generate_globe_html(cities: list[dict], temps_map: dict, unit_sym: str = "°C") -> str:
-    """Gera o globo 3D interativo com pins das cidades salvas e capitais mundiais clicáveis."""
-    markers = []
-    for city in cities:
+    """Gera o globo 3D interativo com cidades adicionadas em amarelo sublinhado e capitais mundiais clicáveis."""
+    added_locations = []
+    seen_coords = set()
+
+    for city in cities or []:
+        lat = float(city["lat"])
+        lon = float(city["lon"])
+        coord_key = (round(lat, 2), round(lon, 2))
+        if coord_key in seen_coords:
+            continue
+        seen_coords.add(coord_key)
+
         key = f"{city['lat']},{city['lon']}"
-        temp = temps_map.get(key)
-        temp_label = f"{temp}{unit_sym}" if temp is not None else "--"
+        temp = temps_map.get(key) if isinstance(temps_map, dict) else None
         clean_name = _strip_accents(city.get("name", ""))
-        markers.append({
-            "lat": city["lat"],
-            "lng": city["lon"],
-            "label": f"{clean_name}: {temp_label}",
-            "size": 0.45,
-            "color": "#38bdf8",
+        added_locations.append({
+            "name": clean_name,
+            "country": _strip_accents(city.get("country", "")),
+            "lat": lat,
+            "lon": lon,
+            "temp": temp,
+            "added": True,
         })
+
+    capital_locations = []
+    for cap in WORLD_CAPITALS:
+        coord_key = (round(float(cap["lat"]), 2), round(float(cap["lon"]), 2))
+        if coord_key in seen_coords:
+            continue
+        capital_locations.append({
+            "name": cap["name"],
+            "country": cap["country"],
+            "lat": float(cap["lat"]),
+            "lon": float(cap["lon"]),
+            "temp": None,
+            "added": False,
+        })
+
+    globe_items = added_locations + capital_locations
 
     temp_unit = "fahrenheit" if "F" in unit_sym else "celsius"
     wind_unit = "mph" if "F" in unit_sym else "kmh"
     wind_sym = "mph" if "F" in unit_sym else "km/h"
 
-    markers_json = json.dumps(markers, ensure_ascii=True)
-    capitals_json = json.dumps(WORLD_CAPITALS, ensure_ascii=True)
+    items_json = json.dumps(globe_items, ensure_ascii=True)
 
     html = f"""<!DOCTYPE html>
 <html lang="pt-BR">
@@ -140,6 +164,7 @@ def generate_globe_html(cities: list[dict], temps_map: dict, unit_sym: str = "°
     }}
     .capital-label {{
       color: #e2e8f0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
       font-size: 11px;
       font-weight: 500;
       text-decoration: underline;
@@ -154,12 +179,23 @@ def generate_globe_html(cities: list[dict], temps_map: dict, unit_sym: str = "°
       white-space: nowrap;
       transition: color 0.15s ease, transform 0.15s ease;
     }}
+    .capital-label.added {{
+      color: #facc15;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      text-decoration-color: #facc15;
+    }}
     .capital-label:hover,
     .capital-label.active {{
-      color: #38bdf8;
-      text-decoration-color: #38bdf8;
+      color: #fde047;
+      text-decoration-color: #fde047;
       font-weight: 700;
       transform: scale(1.1);
+    }}
+    .capital-label:not(.added):hover,
+    .capital-label:not(.added).active {{
+      color: #f8fafc;
+      text-decoration-color: #f8fafc;
     }}
     #hint {{
       position: fixed;
@@ -184,7 +220,7 @@ def generate_globe_html(cities: list[dict], temps_map: dict, unit_sym: str = "°
       transform: translateX(-50%);
       width: min(340px, calc(100vw - 24px));
       background: rgba(15, 23, 42, 0.94);
-      border: 1px solid rgba(56, 189, 248, 0.45);
+      border: 1px solid rgba(250, 204, 21, 0.45);
       border-radius: 16px;
       padding: 14px 16px;
       box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
@@ -199,7 +235,17 @@ def generate_globe_html(cities: list[dict], temps_map: dict, unit_sym: str = "°
       align-items: flex-start;
       gap: 8px;
     }}
-    .card-title {{ font-size: 17px; font-weight: 700; color: #f8fafc; }}
+    .card-title {{
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      font-size: 17px;
+      font-weight: 700;
+      color: #f8fafc;
+    }}
+    .card-title.added {{
+      color: #facc15;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }}
     .card-sub {{ font-size: 12px; color: #94a3b8; }}
     .close-btn {{
       background: transparent;
@@ -213,7 +259,7 @@ def generate_globe_html(cities: list[dict], temps_map: dict, unit_sym: str = "°
     .partial-temp {{
       font-size: 32px;
       font-weight: 700;
-      color: #38bdf8;
+      color: #facc15;
       margin: 6px 0 4px;
     }}
     .partial-meta {{
@@ -226,16 +272,16 @@ def generate_globe_html(cities: list[dict], temps_map: dict, unit_sym: str = "°
     }}
     .open-full-btn {{
       width: 100%;
-      background: #0284c7;
-      color: #fff;
+      background: #ca8a04;
+      color: #0f172a;
       border: none;
       border-radius: 10px;
       padding: 9px 12px;
       font-size: 13px;
-      font-weight: 600;
+      font-weight: 700;
       cursor: pointer;
     }}
-    .open-full-btn:active {{ background: #0369a1; }}
+    .open-full-btn:active {{ background: #a16207; }}
     /* Modal de previsao completa (2o clique/toque) */
     #fullModal {{
       position: fixed;
@@ -271,7 +317,7 @@ def generate_globe_html(cities: list[dict], temps_map: dict, unit_sym: str = "°
     }}
     .day-date {{ font-weight: 700; color: #e2e8f0; }}
     .day-temp {{ color: #cbd5e1; }}
-    .day-rain {{ color: #38bdf8; }}
+    .day-rain {{ color: #facc15; }}
   </style>
   <script src="https://unpkg.com/globe.gl"></script>
 </head>
@@ -309,8 +355,7 @@ def generate_globe_html(cities: list[dict], temps_map: dict, unit_sym: str = "°
   </div>
 
   <script>
-    const markers = {markers_json};
-    const capitals = {capitals_json};
+    const globeItems = {items_json};
     const tempUnit = "{temp_unit}";
     const windUnit = "{wind_unit}";
     const unitSym = "{unit_sym}";
@@ -318,17 +363,17 @@ def generate_globe_html(cities: list[dict], temps_map: dict, unit_sym: str = "°
     const isMobile = window.innerWidth <= 768;
 
     const weatherCache = new Map();
-    let activeCapital = null;
+    let activeItem = null;
     let activeEl = null;
 
     const partialCard = document.getElementById('partialCard');
     const fullModal = document.getElementById('fullModal');
 
-    async function fetchWeather(cap) {{
-      const key = `${{cap.lat}},${{cap.lon}}`;
+    async function fetchWeather(item) {{
+      const key = `${{item.lat}},${{item.lon}}`;
       if (weatherCache.has(key)) return weatherCache.get(key);
 
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${{cap.lat}}&longitude=${{cap.lon}}` +
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${{item.lat}}&longitude=${{item.lon}}` +
         `&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,wind_speed_10m` +
         `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum` +
         `&forecast_days=10&temperature_unit=${{tempUnit}}&wind_speed_unit=${{windUnit}}&timezone=auto`;
@@ -340,20 +385,24 @@ def generate_globe_html(cities: list[dict], temps_map: dict, unit_sym: str = "°
       return data;
     }}
 
-    function showPartial(cap, el) {{
+    function showPartial(item, el) {{
       if (activeEl && activeEl !== el) activeEl.classList.remove('active');
       activeEl = el;
       activeEl.classList.add('active');
-      activeCapital = cap;
+      activeItem = item;
 
-      document.getElementById('pName').textContent = cap.name;
-      document.getElementById('pCountry').textContent = cap.country;
-      document.getElementById('pTemp').textContent = '...';
+      const pName = document.getElementById('pName');
+      pName.textContent = item.name;
+      pName.classList.toggle('added', Boolean(item.added));
+      document.getElementById('pCountry').textContent = item.country;
+
+      const initialTemp = item.temp !== null && item.temp !== undefined ? `${{item.temp}}${{unitSym}}` : '...';
+      document.getElementById('pTemp').textContent = initialTemp;
       document.getElementById('pMeta').textContent = 'Buscando parcial...';
       partialCard.classList.add('open');
 
-      fetchWeather(cap).then(data => {{
-        if (activeCapital !== cap) return;
+      fetchWeather(item).then(data => {{
+        if (activeItem !== item) return;
         const c = data.current;
         document.getElementById('pTemp').textContent = `${{Math.round(c.temperature_2m)}}${{unitSym}}`;
         document.getElementById('pMeta').innerHTML =
@@ -361,21 +410,25 @@ def generate_globe_html(cities: list[dict], temps_map: dict, unit_sym: str = "°
           `<span>Umidade: ${{c.relative_humidity_2m}}%</span>` +
           `<span>Vento: ${{Math.round(c.wind_speed_10m)}} ${{windSym}}</span>`;
       }}).catch(() => {{
-        document.getElementById('pTemp').textContent = '--';
+        if (item.temp === null || item.temp === undefined) {{
+          document.getElementById('pTemp').textContent = '--';
+        }}
         document.getElementById('pMeta').textContent = 'Não foi possível carregar agora.';
       }});
     }}
 
-    function showFull(cap) {{
-      if (!cap) return;
-      document.getElementById('fName').textContent = cap.name;
-      document.getElementById('fCountry').textContent = cap.country;
+    function showFull(item) {{
+      if (!item) return;
+      const fName = document.getElementById('fName');
+      fName.textContent = item.name;
+      fName.classList.toggle('added', Boolean(item.added));
+      document.getElementById('fCountry').textContent = item.country;
       document.getElementById('fTemp').textContent = '...';
       document.getElementById('fMeta').textContent = '';
       document.getElementById('fDays').innerHTML = '<div class="card-sub">Carregando previsão...</div>';
       fullModal.classList.add('open');
 
-      fetchWeather(cap).then(data => {{
+      fetchWeather(item).then(data => {{
         const c = data.current;
         const d = data.daily;
         document.getElementById('fTemp').textContent = `${{Math.round(c.temperature_2m)}}${{unitSym}}`;
@@ -401,10 +454,10 @@ def generate_globe_html(cities: list[dict], temps_map: dict, unit_sym: str = "°
     document.getElementById('closePartial').addEventListener('click', () => {{
       partialCard.classList.remove('open');
       if (activeEl) activeEl.classList.remove('active');
-      activeCapital = null;
+      activeItem = null;
       activeEl = null;
     }});
-    document.getElementById('btnOpenFull').addEventListener('click', () => showFull(activeCapital));
+    document.getElementById('btnOpenFull').addEventListener('click', () => showFull(activeItem));
     document.getElementById('closeFull').addEventListener('click', () => fullModal.classList.remove('open'));
     fullModal.addEventListener('click', (ev) => {{
       if (ev.target === fullModal) fullModal.classList.remove('open');
@@ -416,27 +469,18 @@ def generate_globe_html(cities: list[dict], temps_map: dict, unit_sym: str = "°
       .backgroundImageUrl('https://unpkg.com/three-globe/example/img/night-sky.png')
       .width(window.innerWidth)
       .height(window.innerHeight)
-      // Cidades salvas (com pin e temperatura)
-      .labelsData(markers)
-      .labelLat(d => d.lat)
-      .labelLng(d => d.lng)
-      .labelText(d => d.label)
-      .labelSize(isMobile ? 1.8 : 1.5)
-      .labelDotRadius(isMobile ? 0.55 : 0.45)
-      .labelColor(() => '#38bdf8')
-      .labelResolution(2)
-      // Capitais mundiais (sem pin, apenas nome sublinhado e clicavel)
-      .htmlElementsData(capitals)
+      // Cidades adicionadas e capitais mundiais (sem pin, nome sublinhado e clicavel)
+      .htmlElementsData(globeItems)
       .htmlLat(d => d.lat)
       .htmlLng(d => d.lon)
       .htmlAltitude(0.01)
       .htmlElement(d => {{
         const el = document.createElement('div');
-        el.className = 'capital-label';
+        el.className = 'capital-label' + (d.added ? ' added' : '');
         el.textContent = d.name;
         el.addEventListener('click', (ev) => {{
           ev.stopPropagation();
-          if (activeCapital === d && partialCard.classList.contains('open')) {{
+          if (activeItem === d && partialCard.classList.contains('open')) {{
             showFull(d);
           }} else {{
             showPartial(d, el);
