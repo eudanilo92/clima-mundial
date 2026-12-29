@@ -1656,15 +1656,6 @@ def main(page: ft.Page):
             state["unit"] = "fahrenheit" if state["unit"] == "celsius" else "celsius"
             render_details_view(city, replace_top=True)
 
-        def toggle_day_expansion(day_str: str):
-            expanded = state["expanded_days"]
-            if day_str in expanded:
-                expanded.remove(day_str)
-            else:
-                expanded.add(day_str)
-                state["hourly_offsets"].setdefault(day_str, 0)
-            render_details_view(city, replace_top=True)
-
         def build_hourly_strip(day_str: str, hourly_entries: list[dict]) -> ft.Container:
             """Constrói a faixa horária com atualização in-place (sem subir a página) e transição suave."""
             window_size = 8
@@ -1740,13 +1731,11 @@ def main(page: ft.Page):
                     return
 
                 anim_lock["busy"] = True
-                # Sai suavemente para o lado oposto ao movimento
                 sliding_track.offset = ft.Offset(-0.08 if delta > 0 else 0.08, 0)
                 sliding_track.opacity = 0.25
                 sliding_track.update()
                 await asyncio.sleep(0.14)
 
-                # Troca os cards sem reconstruir a página (mantém o scroll intacto)
                 state["hourly_offsets"][day_str] = new_offset
                 sliding_track.content = build_cards_row(new_offset)
                 sliding_track.offset = ft.Offset(0.08 if delta > 0 else -0.08, 0)
@@ -1761,7 +1750,6 @@ def main(page: ft.Page):
                 sliding_track.update()
                 await asyncio.sleep(0.03)
 
-                # Entra suavemente até a posição central
                 sliding_track.offset = ft.Offset(0, 0)
                 sliding_track.opacity = 1.0
                 sliding_track.update()
@@ -1824,6 +1812,11 @@ def main(page: ft.Page):
             day_icon = get_weather_icon(day_code, is_day=1, temp=day_min, unit=unit)
             is_expanded = day_str in state["expanded_days"]
 
+            expand_btn = ft.IconButton(
+                icon=ft.Icons.EXPAND_LESS if is_expanded else ft.Icons.EXPAND_MORE,
+                tooltip=tr(l, "collapse_day_tooltip" if is_expanded else "expand_day_tooltip"),
+            )
+
             day_row = ft.Row(
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -1844,37 +1837,58 @@ def main(page: ft.Page):
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                         controls=[
                             ft.Text(f"{day_icon} {daily['precipitation_sum'][i]} mm"),
-                            ft.IconButton(
-                                icon=ft.Icons.EXPAND_LESS if is_expanded else ft.Icons.EXPAND_MORE,
-                                tooltip=tr(l, "collapse_day_tooltip" if is_expanded else "expand_day_tooltip"),
-                                on_click=lambda e, d=day_str: toggle_day_expansion(d),
-                            ),
+                            expand_btn,
                         ],
                     ),
                 ],
             )
 
-            day_controls = [day_row]
+            hourly_slot = ft.Container()
             if is_expanded:
                 hourly_entries = get_hourly_forecast_for_day(city["lat"], city["lon"], day_str, unit)
                 if hourly_entries:
-                    day_controls.append(build_hourly_strip(day_str, hourly_entries))
+                    hourly_slot.content = build_hourly_strip(day_str, hourly_entries)
                 else:
-                    day_controls.append(
-                        ft.Container(
-                            margin=ft.Margin.only(top=6),
-                            content=ft.Text(tr(l, "hourly_unavailable"), size=12, color=ft.Colors.GREY_400),
-                        )
+                    hourly_slot.content = ft.Container(
+                        margin=ft.Margin.only(top=6),
+                        content=ft.Text(tr(l, "hourly_unavailable"), size=12, color=ft.Colors.GREY_400),
                     )
 
-            days_column.controls.append(
-                ft.Container(
-                    padding=ft.Padding.only(left=10, right=4, top=4, bottom=8),
-                    border_radius=8,
-                    bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
-                    content=ft.Column(spacing=0, controls=day_controls),
-                )
+            day_card = ft.Container(
+                padding=ft.Padding.only(left=10, right=4, top=4, bottom=8),
+                border_radius=8,
+                bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+                content=ft.Column(spacing=0, controls=[day_row, hourly_slot]),
             )
+
+            def make_day_toggle(d_str: str, btn: ft.IconButton, slot: ft.Container, card: ft.Container):
+                def _on_toggle(e):
+                    expanded = state["expanded_days"]
+                    if d_str in expanded:
+                        expanded.remove(d_str)
+                        btn.icon = ft.Icons.EXPAND_MORE
+                        btn.tooltip = tr(l, "expand_day_tooltip")
+                        slot.content = None
+                    else:
+                        expanded.add(d_str)
+                        state["hourly_offsets"].setdefault(d_str, 0)
+                        btn.icon = ft.Icons.EXPAND_LESS
+                        btn.tooltip = tr(l, "collapse_day_tooltip")
+                        entries = get_hourly_forecast_for_day(city["lat"], city["lon"], d_str, unit)
+                        if entries:
+                            slot.content = build_hourly_strip(d_str, entries)
+                        else:
+                            slot.content = ft.Container(
+                                margin=ft.Margin.only(top=6),
+                                content=ft.Text(tr(l, "hourly_unavailable"), size=12, color=ft.Colors.GREY_400),
+                            )
+                    # Atualiza apenas o card clicado — mantém a posição de rolagem da página intacta
+                    card.update()
+
+                return _on_toggle
+
+            expand_btn.on_click = make_day_toggle(day_str, expand_btn, hourly_slot, day_card)
+            days_column.controls.append(day_card)
 
         clock_label = get_city_clock_label(city["lat"], city["lon"])
         title_text = f"{city['name']} - {clock_label}" if clock_label else city["name"]
