@@ -34,7 +34,7 @@ _TZ_CACHE = {}
 I18N = {
     "pt": {
         "page_title": "Clima Mundial",
-        "appbar_title": "Previsão do Tempo",
+        "appbar_title": "Previsão do Tempo mundial",
         "add_city": "Adicionar Cidade",
         "add_city_dialog_title": "Adicionar Cidade",
         "add_btn": "Adicionar",
@@ -90,7 +90,7 @@ I18N = {
     },
     "en": {
         "page_title": "World Weather",
-        "appbar_title": "Weather Forecast",
+        "appbar_title": "World Weather Forecast",
         "add_city": "Add City",
         "add_city_dialog_title": "Add City",
         "add_btn": "Add",
@@ -146,7 +146,7 @@ I18N = {
     },
     "es": {
         "page_title": "Clima Mundial",
-        "appbar_title": "Pronóstico del Tiempo",
+        "appbar_title": "Pronóstico del Tiempo mundial",
         "add_city": "Añadir Ciudad",
         "add_city_dialog_title": "Añadir Ciudad",
         "add_btn": "Añadir",
@@ -202,7 +202,7 @@ I18N = {
     },
     "fr": {
         "page_title": "Météo Mondiale",
-        "appbar_title": "Prévisions Météo",
+        "appbar_title": "Prévisions Météo mondiales",
         "add_city": "Ajouter Ville",
         "add_city_dialog_title": "Ajouter une Ville",
         "add_btn": "Ajouter",
