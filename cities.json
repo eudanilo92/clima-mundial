@@ -1,5 +1,173 @@
 [
   {
+    "name": "Rio Branco",
+    "country": "BR",
+    "lat": -9.975,
+    "lon": -67.8243,
+    "coastal": false
+  },
+  {
+    "name": "Maceió",
+    "country": "BR",
+    "lat": -9.666,
+    "lon": -35.735,
+    "coastal": true
+  },
+  {
+    "name": "Macapá",
+    "country": "BR",
+    "lat": 0.0349,
+    "lon": -51.0694,
+    "coastal": false
+  },
+  {
+    "name": "Manaus",
+    "country": "BR",
+    "lat": -3.119,
+    "lon": -60.0217,
+    "coastal": false
+  },
+  {
+    "name": "Salvador",
+    "country": "BR",
+    "lat": -12.9714,
+    "lon": -38.5014,
+    "coastal": true
+  },
+  {
+    "name": "Fortaleza",
+    "country": "BR",
+    "lat": -3.7319,
+    "lon": -38.5267,
+    "coastal": true
+  },
+  {
+    "name": "Brasília",
+    "country": "BR",
+    "lat": -15.7939,
+    "lon": -47.8828,
+    "coastal": false
+  },
+  {
+    "name": "Vitória",
+    "country": "BR",
+    "lat": -20.3155,
+    "lon": -40.3128,
+    "coastal": true
+  },
+  {
+    "name": "Goiânia",
+    "country": "BR",
+    "lat": -16.6869,
+    "lon": -49.2648,
+    "coastal": false
+  },
+  {
+    "name": "São Luís",
+    "country": "BR",
+    "lat": -2.5387,
+    "lon": -44.2825,
+    "coastal": true
+  },
+  {
+    "name": "Cuiabá",
+    "country": "BR",
+    "lat": -15.601,
+    "lon": -56.0974,
+    "coastal": false
+  },
+  {
+    "name": "Campo Grande",
+    "country": "BR",
+    "lat": -20.4697,
+    "lon": -54.6201,
+    "coastal": false
+  },
+  {
+    "name": "Belo Horizonte",
+    "country": "BR",
+    "lat": -19.9167,
+    "lon": -43.9345,
+    "coastal": false
+  },
+  {
+    "name": "Belém",
+    "country": "BR",
+    "lat": -1.4558,
+    "lon": -48.5044,
+    "coastal": false
+  },
+  {
+    "name": "João Pessoa",
+    "country": "BR",
+    "lat": -7.1195,
+    "lon": -34.845,
+    "coastal": true
+  },
+  {
+    "name": "Curitiba",
+    "country": "BR",
+    "lat": -25.4284,
+    "lon": -49.2733,
+    "coastal": false
+  },
+  {
+    "name": "Recife",
+    "country": "BR",
+    "lat": -8.0476,
+    "lon": -34.877,
+    "coastal": true
+  },
+  {
+    "name": "Teresina",
+    "country": "BR",
+    "lat": -5.0919,
+    "lon": -42.8034,
+    "coastal": false
+  },
+  {
+    "name": "Rio de Janeiro",
+    "country": "BR",
+    "lat": -22.9068,
+    "lon": -43.1729,
+    "coastal": true
+  },
+  {
+    "name": "Natal",
+    "country": "BR",
+    "lat": -5.7945,
+    "lon": -35.211,
+    "coastal": true
+  },
+  {
+    "name": "Porto Alegre",
+    "country": "BR",
+    "lat": -30.0346,
+    "lon": -51.2177,
+    "coastal": false
+  },
+  {
+    "name": "Porto Velho",
+    "country": "BR",
+    "lat": -8.7608,
+    "lon": -63.8999,
+    "coastal": false
+  },
+  {
+    "name": "Boa Vista",
+    "country": "BR",
+    "lat": 2.8235,
+    "lon": -60.6758,
+    "coastal": false
+  },
+  {
+    "name": "Florianópolis",
+    "country": "BR",
+    "lat": -27.5954,
+    "lon": -48.548,
+    "coastal": true
+  },
+  {
     "name": "São Paulo",
     "country": "BR",
     "lat": -23.5505,
@@ -7,10 +175,17 @@
     "coastal": false
   },
   {
-    "name": "Parelheiros",
-    "country": "São Paulo - SP",
-    "lat": -23.8264,
-    "lon": -46.7294,
+    "name": "Aracaju",
+    "country": "BR",
+    "lat": -10.9472,
+    "lon": -37.0731,
+    "coastal": true
+  },
+  {
+    "name": "Palmas",
+    "country": "BR",
+    "lat": -10.184,
+    "lon": -48.3336,
     "coastal": false
   }
 ]
