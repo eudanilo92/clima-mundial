@@ -59,19 +59,19 @@ def get_air_quality_data(lat: float, lon: float) -> dict:
     return result
 
 
-def aqi_status_label(aqi: float) -> tuple[str, str]:
-    """Retorna (classificação, cor_fundo) para o European AQI."""
+def aqi_status_label(aqi: float) -> str:
+    """Retorna a classificação textual para o European AQI."""
     if aqi <= 20:
-        return ("Boa", ft.Colors.GREEN_900)
+        return "Boa"
     if aqi <= 40:
-        return ("Razoável", ft.Colors.TEAL_900)
+        return "Razoável"
     if aqi <= 60:
-        return ("Moderada", ft.Colors.AMBER_900)
+        return "Moderada"
     if aqi <= 80:
-        return ("Ruim", ft.Colors.DEEP_ORANGE_900)
+        return "Ruim"
     if aqi <= 100:
-        return ("Muito ruim", ft.Colors.RED_900)
-    return ("Extremamente ruim", ft.Colors.PURPLE_900)
+        return "Muito ruim"
+    return "Extremamente ruim"
 
 
 def main(page: ft.Page):
@@ -403,21 +403,20 @@ def main(page: ft.Page):
 
         co2_text = f"🫧 CO₂: {round(co2_ppm)} ppm" if co2_ppm is not None else "🫧 CO₂: -- ppm"
         if aqi_val is not None:
-            aqi_label, air_bg = aqi_status_label(aqi_val)
+            aqi_label = aqi_status_label(aqi_val)
             aqi_text = f"🍃 Qualidade do ar: {round(aqi_val)} AQI ({aqi_label})"
         else:
-            air_bg = ft.Colors.SURFACE_CONTAINER_HIGHEST
             aqi_text = "🍃 Qualidade do ar: --"
 
         air_card = ft.Container(
             padding=ft.Padding.only(left=12, right=12, top=10, bottom=10),
             border_radius=10,
-            bgcolor=air_bg,
+            bgcolor=ft.Colors.GREY_300,
             content=ft.Column(
                 spacing=4,
                 controls=[
-                    ft.Text(co2_text, size=14, weight=ft.FontWeight.W_600),
-                    ft.Text(aqi_text, size=14, weight=ft.FontWeight.W_600),
+                    ft.Text(co2_text, size=14, weight=ft.FontWeight.W_600, color=ft.Colors.GREY_900),
+                    ft.Text(aqi_text, size=14, weight=ft.FontWeight.W_600, color=ft.Colors.GREY_900),
                 ],
             ),
         )
