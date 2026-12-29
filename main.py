@@ -144,6 +144,7 @@ def main(page: ft.Page):
         "unit": "celsius",
         "selected_city": None,
         "preview_city_key": None,
+        "active_photo_url": None,
         "temps_map": {},
         "summary_map": {},
         "refreshing": False,
@@ -164,26 +165,28 @@ def main(page: ft.Page):
     status_snack = ft.SnackBar(content=ft.Text(""), duration=2000)
     page.overlay.append(status_snack)
 
-    # Camadas de plano de fundo dinâmico da tela inicial
+    # Camadas de plano de fundo dinâmico em tela inteira
     bg_image = ft.Image(
         src="",
         fit=ft.BoxFit.COVER,
         opacity=0.0,
-        expand=True,
+        width=float("inf"),
+        height=float("inf"),
     )
     bg_gradient_overlay = ft.Container(
-        expand=True,
+        width=float("inf"),
+        height=float("inf"),
         gradient=ft.LinearGradient(
             begin=ft.Alignment.TOP_CENTER,
             end=ft.Alignment.BOTTOM_CENTER,
             colors=["#0e1726", "#070b12"],
         ),
-        opacity=0.92,
+        opacity=0.88,
     )
     bg_rain_1 = ft.Container(width=2, height=18, bgcolor="#7dd3fc", left=60, top=40, opacity=0.0, border_radius=4)
     bg_rain_2 = ft.Container(width=2, height=22, bgcolor="#38bdf8", left=180, top=110, opacity=0.0, border_radius=4)
     bg_rain_3 = ft.Container(width=2, height=16, bgcolor="#bae6fd", left=320, top=70, opacity=0.0, border_radius=4)
-    bg_lightning = ft.Container(expand=True, bgcolor="#fef08a", opacity=0.0)
+    bg_lightning = ft.Container(width=float("inf"), height=float("inf"), bgcolor="#fef08a", opacity=0.0)
     bg_star_1 = ft.Text("✦", size=18, color="#fde68a", left=45, top=85, opacity=0.0)
     bg_star_2 = ft.Text("✧", size=14, color="#bae6fd", right=65, top=125, opacity=0.0)
 
@@ -286,7 +289,7 @@ def main(page: ft.Page):
         bg_gradient_overlay.gradient = ft.LinearGradient(
             begin=ft.Alignment.TOP_CENTER,
             end=ft.Alignment.BOTTOM_CENTER,
-            colors=[f"{top_c}D9", f"{bot_c}F2"],
+            colors=[f"{top_c}C8", f"{bot_c}EA"],
         )
         preview_banner.border = ft.Border.all(1, border_c)
 
@@ -302,9 +305,10 @@ def main(page: ft.Page):
             photo_url = resolve_city_photo_url(city["name"])
             if state["preview_city_key"] != key:
                 return
+            state["active_photo_url"] = photo_url
             if photo_url:
                 bg_image.src = photo_url
-                bg_image.opacity = 0.42
+                bg_image.opacity = 0.55
             else:
                 bg_image.opacity = 0.0
             try:
@@ -433,6 +437,7 @@ def main(page: ft.Page):
         card_tiles_map.pop(key, None)
         if state["preview_city_key"] == key:
             state["preview_city_key"] = None
+            state["active_photo_url"] = None
             bg_image.opacity = 0.0
 
         card = cards_map.pop(key, None)
@@ -484,21 +489,15 @@ def main(page: ft.Page):
             subtitle_parts.append(f"🕒 {local_time_str}")
         subtitle_label = " • ".join(p for p in subtitle_parts if p)
 
+        # Fundo do swipe apenas com "Remover" (sem "Fixar no topo")
         background = ft.Container(
             border_radius=12,
             padding=ft.Padding.only(left=18, right=18),
-            bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
+            bgcolor=ft.Colors.RED_900,
             content=ft.Row(
-                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                alignment=ft.MainAxisAlignment.END,
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 controls=[
-                    ft.Row(
-                        spacing=6,
-                        controls=[
-                            ft.Icon(ft.Icons.PUSH_PIN, color=ft.Colors.WHITE, size=20),
-                            ft.Text("Fixar no topo", color=ft.Colors.WHITE, weight=ft.FontWeight.BOLD),
-                        ],
-                    ),
                     ft.Row(
                         spacing=6,
                         controls=[
@@ -566,27 +565,19 @@ def main(page: ft.Page):
         def on_pan_update(e: ft.DragUpdateEvent):
             nonlocal drag_x
             drag_x += e.delta_x
-            clamped = max(-180.0, min(180.0, drag_x))
+            clamped = max(-180.0, min(0.0, drag_x))
             foreground.offset = ft.Offset(clamped / 320.0, 0)
-            if drag_x >= threshold:
-                background.bgcolor = ft.Colors.BLUE_700
-            elif drag_x <= -threshold:
-                background.bgcolor = ft.Colors.RED_700
-            else:
-                background.bgcolor = ft.Colors.SURFACE_CONTAINER_LOW
+            background.bgcolor = ft.Colors.RED_700 if drag_x <= -threshold else ft.Colors.RED_900
             page.update()
 
         def on_pan_end(e: ft.DragEndEvent):
             nonlocal drag_x
-            triggered_right = drag_x >= threshold
             triggered_left = drag_x <= -threshold
             drag_x = 0.0
             foreground.offset = ft.Offset(0, 0)
-            background.bgcolor = ft.Colors.SURFACE_CONTAINER_LOW
+            background.bgcolor = ft.Colors.RED_900
             page.update()
-            if triggered_right:
-                pin_city_to_top(city)
-            elif triggered_left:
+            if triggered_left:
                 remove_city(city)
 
         gesture = ft.GestureDetector(
@@ -734,9 +725,14 @@ def main(page: ft.Page):
         daily = data["daily"]
         local_time_str = format_local_time_and_tz(None, weather_data=data)
 
+        code = cur.get("weather_code", 0)
+        is_day = cur.get("is_day", 1)
+        top_c, bot_c, _, _ = weather_theme_colors(code, is_day)
+        photo_url = state["active_photo_url"] or resolve_city_photo_url(city["name"])
+
         icon_str = get_weather_icon(
-            cur.get("weather_code", 0),
-            cur.get("is_day", 1),
+            code,
+            is_day,
             temp=cur["temperature_2m"],
             unit=unit,
         )
@@ -765,7 +761,7 @@ def main(page: ft.Page):
                     ft.Container(
                         padding=ft.Padding.only(left=12, right=12, top=10, bottom=10),
                         border_radius=10,
-                        bgcolor=ft.Colors.CYAN_900,
+                        bgcolor="#0e7490CC",
                         content=ft.Column(
                             spacing=4,
                             controls=[
@@ -788,6 +784,7 @@ def main(page: ft.Page):
 
         def toggle_unit(e):
             state["unit"] = "fahrenheit" if state["unit"] == "celsius" else "celsius"
+            page.views.pop()
             render_details_view(city)
 
         daily_codes = daily.get("weather_code", [])
@@ -800,7 +797,7 @@ def main(page: ft.Page):
                 ft.Container(
                     padding=8,
                     border_radius=8,
-                    bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+                    bgcolor="#0f172aCC",
                     content=ft.Row(
                         alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                         controls=[
@@ -814,9 +811,87 @@ def main(page: ft.Page):
                 )
             )
 
+        details_bg_controls = []
+        if photo_url:
+            details_bg_controls.append(
+                ft.Positioned(
+                    left=0,
+                    top=0,
+                    right=0,
+                    bottom=0,
+                    content=ft.Image(src=photo_url, fit=ft.BoxFit.COVER, opacity=0.45),
+                )
+            )
+        details_bg_controls.append(
+            ft.Positioned(
+                left=0,
+                top=0,
+                right=0,
+                bottom=0,
+                content=ft.Container(
+                    gradient=ft.LinearGradient(
+                        begin=ft.Alignment.TOP_CENTER,
+                        end=ft.Alignment.BOTTOM_CENTER,
+                        colors=[f"{top_c}C8", f"{bot_c}F0"],
+                    )
+                ),
+            )
+        )
+        details_bg_controls.append(
+            ft.ListView(
+                expand=True,
+                padding=16,
+                spacing=12,
+                controls=[
+                    ft.Row(
+                        spacing=12,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[
+                            ft.Text(icon_str, size=48),
+                            ft.Text(f"{round(cur['temperature_2m'])}{unit_sym}", size=48, weight=ft.FontWeight.BOLD),
+                        ],
+                    ),
+                    ft.Text(f"🕒 Hora local: {local_time_str or '--'}", size=14, color=ft.Colors.BLUE_200),
+                    ft.Text(f"Sensação térmica: {round(cur['apparent_temperature'])}{unit_sym}", size=16),
+                    ft.Row(
+                        spacing=16,
+                        wrap=True,
+                        controls=[
+                            ft.Text(f"💧 Chuva: {cur['precipitation']} mm"),
+                            ft.Text(f"❄️ Neve: {cur['snowfall']} cm"),
+                            ft.Text(f"💨 Vento: {cur['wind_speed_10m']} {wind_sym}"),
+                        ],
+                    ),
+                    ft.Row(
+                        spacing=16,
+                        wrap=True,
+                        controls=[
+                            ft.Text(f"💦 Umidade: {cur.get('relative_humidity_2m', '--')}%"),
+                            ft.Text(
+                                f"🌡️ Pressão: {round(cur['surface_pressure'])} hPa"
+                                if cur.get("surface_pressure") is not None
+                                else "🌡️ Pressão: -- hPa"
+                            ),
+                        ],
+                    ),
+                    *marine_controls,
+                    ft.Container(
+                        padding=12,
+                        border_radius=10,
+                        bgcolor="#0f172aD9",
+                        content=ft.Text(f"“{quote}”", italic=True, size=15),
+                    ),
+                    ft.Divider(),
+                    ft.Text("Previsão para os próximos 10 dias", size=18, weight=ft.FontWeight.BOLD),
+                    days_column,
+                ],
+            )
+        )
+
         page.views.append(
             ft.View(
                 route=f"/details/{city['name']}",
+                padding=0,
                 controls=[
                     ft.AppBar(
                         title=ft.Text(city["name"]),
@@ -831,54 +906,7 @@ def main(page: ft.Page):
                             )
                         ],
                     ),
-                    ft.ListView(
-                        expand=True,
-                        padding=16,
-                        spacing=12,
-                        controls=[
-                            ft.Row(
-                                spacing=12,
-                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                                controls=[
-                                    ft.Text(icon_str, size=48),
-                                    ft.Text(f"{round(cur['temperature_2m'])}{unit_sym}", size=48, weight=ft.FontWeight.BOLD),
-                                ],
-                            ),
-                            ft.Text(f"🕒 Hora local: {local_time_str or '--'}", size=14, color=ft.Colors.BLUE_200),
-                            ft.Text(f"Sensação térmica: {round(cur['apparent_temperature'])}{unit_sym}", size=16),
-                            ft.Row(
-                                spacing=16,
-                                wrap=True,
-                                controls=[
-                                    ft.Text(f"💧 Chuva: {cur['precipitation']} mm"),
-                                    ft.Text(f"❄️ Neve: {cur['snowfall']} cm"),
-                                    ft.Text(f"💨 Vento: {cur['wind_speed_10m']} {wind_sym}"),
-                                ],
-                            ),
-                            ft.Row(
-                                spacing=16,
-                                wrap=True,
-                                controls=[
-                                    ft.Text(f"💦 Umidade: {cur.get('relative_humidity_2m', '--')}%"),
-                                    ft.Text(
-                                        f"🌡️ Pressão: {round(cur['surface_pressure'])} hPa"
-                                        if cur.get("surface_pressure") is not None
-                                        else "🌡️ Pressão: -- hPa"
-                                    ),
-                                ],
-                            ),
-                            *marine_controls,
-                            ft.Container(
-                                padding=12,
-                                border_radius=10,
-                                bgcolor=ft.Colors.BLUE_GREY_900,
-                                content=ft.Text(f"“{quote}”", italic=True, size=15),
-                            ),
-                            ft.Divider(),
-                            ft.Text("Previsão para os próximos 10 dias", size=18, weight=ft.FontWeight.BOLD),
-                            days_column,
-                        ],
-                    ),
+                    ft.Stack(expand=True, controls=details_bg_controls),
                 ],
             )
         )
@@ -1079,21 +1107,27 @@ def main(page: ft.Page):
     cities_tab_content = ft.Stack(
         expand=True,
         controls=[
-            bg_image,
-            bg_gradient_overlay,
-            bg_lightning,
+            ft.Positioned(left=0, top=0, right=0, bottom=0, content=bg_image),
+            ft.Positioned(left=0, top=0, right=0, bottom=0, content=bg_gradient_overlay),
+            ft.Positioned(left=0, top=0, right=0, bottom=0, content=bg_lightning),
             bg_rain_1,
             bg_rain_2,
             bg_rain_3,
             bg_star_1,
             bg_star_2,
-            ft.Column(
-                expand=True,
-                spacing=4,
-                controls=[
-                    preview_banner,
-                    cities_list_view,
-                ],
+            ft.Positioned(
+                left=0,
+                top=0,
+                right=0,
+                bottom=0,
+                content=ft.Column(
+                    expand=True,
+                    spacing=4,
+                    controls=[
+                        preview_banner,
+                        cities_list_view,
+                    ],
+                ),
             ),
         ],
     )
