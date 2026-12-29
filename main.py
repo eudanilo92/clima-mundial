@@ -4,6 +4,7 @@ import json
 import math
 import os
 import threading
+import urllib.parse
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -56,6 +57,18 @@ I18N = {
         "remove": "Remover",
         "remove_tooltip": "Remover cidade",
         "details_tooltip": "Ver detalhes (10 dias)",
+        "share_tooltip": "Compartilhar previsão",
+        "share_title": "Compartilhar {city}",
+        "share_copy_link": "Copiar link",
+        "share_copy_summary": "Copiar resumo",
+        "share_email": "E-mail",
+        "share_whatsapp": "WhatsApp",
+        "share_telegram": "Telegram",
+        "share_copied_link": "Link copiado para a área de transferência!",
+        "share_copied_summary": "Resumo da previsão copiado!",
+        "share_subject": "Previsão do tempo: {city} ({temp})",
+        "share_body": "{city}: {temp} (sensação {feels}) • {url}",
+        "close_btn": "Fechar",
         "search_label": "Digite cidade ou bairro",
         "search_hint": "Ex: Parelheiros, Alphaville, Santi...",
         "search_min_chars": "Digite pelo menos 2 letras...",
@@ -63,7 +76,7 @@ I18N = {
         "search_none": "Nenhum local encontrado para '{query}'.",
         "search_partial_suffix": " (buscando mais opções...)",
         "search_ready_suffix": " Clique para selecionar:",
-        "search_count": "{count} opção(es) encontrada(s).{suffix}",
+        "search_count": "{count} opção(ões) encontrada(s).{suffix}",
         "search_selected": "Selecionado: {display}",
         "search_error": "Erro ao buscar: {err}",
         "switch_unit": "Trocar para {unit}",
@@ -158,6 +171,18 @@ I18N = {
         "remove": "Remove",
         "remove_tooltip": "Remove city",
         "details_tooltip": "View details (10 days)",
+        "share_tooltip": "Share forecast",
+        "share_title": "Share {city}",
+        "share_copy_link": "Copy link",
+        "share_copy_summary": "Copy summary",
+        "share_email": "Email",
+        "share_whatsapp": "WhatsApp",
+        "share_telegram": "Telegram",
+        "share_copied_link": "Link copied to clipboard!",
+        "share_copied_summary": "Forecast summary copied!",
+        "share_subject": "Weather forecast: {city} ({temp})",
+        "share_body": "{city}: {temp} (feels like {feels}) • {url}",
+        "close_btn": "Close",
         "search_label": "Enter city or neighborhood",
         "search_hint": "Ex: Parelheiros, Alphaville, Santi...",
         "search_min_chars": "Type at least 2 letters...",
@@ -260,6 +285,18 @@ I18N = {
         "remove": "Eliminar",
         "remove_tooltip": "Eliminar ciudad",
         "details_tooltip": "Ver detalles (10 días)",
+        "share_tooltip": "Compartir pronóstico",
+        "share_title": "Compartir {city}",
+        "share_copy_link": "Copiar enlace",
+        "share_copy_summary": "Copiar resumen",
+        "share_email": "Correo",
+        "share_whatsapp": "WhatsApp",
+        "share_telegram": "Telegram",
+        "share_copied_link": "¡Enlace copiado al portapapeles!",
+        "share_copied_summary": "¡Resumen del pronóstico copiado!",
+        "share_subject": "Pronóstico del tiempo: {city} ({temp})",
+        "share_body": "{city}: {temp} (sensación {feels}) • {url}",
+        "close_btn": "Cerrar",
         "search_label": "Escribe ciudad o barrio",
         "search_hint": "Ej: Parelheiros, Alphaville, Santi...",
         "search_min_chars": "Escribe al menos 2 letras...",
@@ -362,6 +399,18 @@ I18N = {
         "remove": "Supprimer",
         "remove_tooltip": "Supprimer la ville",
         "details_tooltip": "Voir les détails (10 jours)",
+        "share_tooltip": "Partager les prévisions",
+        "share_title": "Partager {city}",
+        "share_copy_link": "Copier le lien",
+        "share_copy_summary": "Copier le résumé",
+        "share_email": "E-mail",
+        "share_whatsapp": "WhatsApp",
+        "share_telegram": "Telegram",
+        "share_copied_link": "Lien copié dans le presse-papiers !",
+        "share_copied_summary": "Résumé météo copié !",
+        "share_subject": "Prévisions météo : {city} ({temp})",
+        "share_body": "{city} : {temp} (ressenti {feels}) • {url}",
+        "close_btn": "Fermer",
         "search_label": "Saisir une ville ou un quartier",
         "search_hint": "Ex : Parelheiros, Alphaville, Santi...",
         "search_min_chars": "Saisissez au moins 2 lettres...",
@@ -653,7 +702,13 @@ def _fallback_moon_times(lat: float, lon: float, tz_name: str | None, date_str: 
     return ("--:--", "--:--")
 
 
-def get_moon_times_for_date(lat: float, lon: float, target_date_utc: datetime, fallback_rise: str = "--:--", fallback_set: str = "--:--") -> tuple[str, str]:
+def get_moon_times_for_date(
+    lat: float,
+    lon: float,
+    target_date_utc: datetime,
+    fallback_rise: str = "--:--",
+    fallback_set: str = "--:--",
+) -> tuple[str, str]:
     """Busca nascente e poente da lua para uma data específica (com cache)."""
     date_str = target_date_utc.strftime("%Y-%m-%d")
     cache_key = (round(float(lat), 2), round(float(lon), 2), date_str)
@@ -992,6 +1047,22 @@ def main(page: ft.Page):
         status_snack.open = True
         page.update()
 
+    def copy_to_clipboard(text: str, toast_msg: str):
+        try:
+            if hasattr(page, "set_clipboard"):
+                page.set_clipboard(text)
+            elif hasattr(page, "clipboard") and hasattr(page.clipboard, "set"):
+                page.run_task(page.clipboard.set, text)
+        except Exception:
+            pass
+        show_toast(toast_msg)
+
+    def open_external_url(url: str):
+        try:
+            page.launch_url(url)
+        except Exception:
+            pass
+
     def city_key(city):
         return f"{city['lat']},{city['lon']}"
 
@@ -1307,6 +1378,82 @@ def main(page: ft.Page):
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def open_share_dialog(city, temp_str: str, feels_str: str, l: str):
+        base_url = (getattr(page, "url", None) or "https://clima-mundial.onrender.com").split("#", 1)[0]
+        share_url = f"{base_url}?city={urllib.parse.quote(city['name'])}"
+        subject = tr(l, "share_subject", city=city["name"], temp=temp_str)
+        body = tr(l, "share_body", city=city["name"], temp=temp_str, feels=feels_str, url=share_url)
+
+        mailto_url = f"mailto:?subject={urllib.parse.quote(subject)}&body={urllib.parse.quote(body)}"
+        whatsapp_url = f"https://wa.me/?text={urllib.parse.quote(body)}"
+        telegram_url = (
+            f"https://t.me/share/url?url={urllib.parse.quote(share_url)}&text={urllib.parse.quote(subject)}"
+        )
+
+        share_dialog = ft.AlertDialog(
+            title=ft.Text(tr(l, "share_title", city=city["name"])),
+            content=ft.Column(
+                tight=True,
+                spacing=6,
+                controls=[
+                    ft.ListTile(
+                        leading=ft.Icon(ft.Icons.LINK),
+                        title=ft.Text(tr(l, "share_copy_link")),
+                        subtitle=ft.Text(share_url, size=11, overflow=ft.TextOverflow.ELLIPSIS),
+                        on_click=lambda e: (
+                            setattr(share_dialog, "open", False),
+                            copy_to_clipboard(share_url, tr(l, "share_copied_link")),
+                        ),
+                    ),
+                    ft.ListTile(
+                        leading=ft.Icon(ft.Icons.CONTENT_COPY),
+                        title=ft.Text(tr(l, "share_copy_summary")),
+                        subtitle=ft.Text(body, size=11, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
+                        on_click=lambda e: (
+                            setattr(share_dialog, "open", False),
+                            copy_to_clipboard(body, tr(l, "share_copied_summary")),
+                        ),
+                    ),
+                    ft.ListTile(
+                        leading=ft.Icon(ft.Icons.EMAIL_OUTLINED),
+                        title=ft.Text(tr(l, "share_email")),
+                        on_click=lambda e: (
+                            setattr(share_dialog, "open", False),
+                            page.update(),
+                            open_external_url(mailto_url),
+                        ),
+                    ),
+                    ft.ListTile(
+                        leading=ft.Icon(ft.Icons.CHAT_BUBBLE_OUTLINE),
+                        title=ft.Text(tr(l, "share_whatsapp")),
+                        on_click=lambda e: (
+                            setattr(share_dialog, "open", False),
+                            page.update(),
+                            open_external_url(whatsapp_url),
+                        ),
+                    ),
+                    ft.ListTile(
+                        leading=ft.Icon(ft.Icons.SEND_OUTLINED),
+                        title=ft.Text(tr(l, "share_telegram")),
+                        on_click=lambda e: (
+                            setattr(share_dialog, "open", False),
+                            page.update(),
+                            open_external_url(telegram_url),
+                        ),
+                    ),
+                ],
+            ),
+            actions=[
+                ft.TextButton(
+                    content=tr(l, "close_btn"),
+                    on_click=lambda e: (setattr(share_dialog, "open", False), page.update()),
+                )
+            ],
+        )
+        page.overlay.append(share_dialog)
+        share_dialog.open = True
+        page.update()
+
     def build_moon_only_panel(cursor: datetime, panel_height: float = 310) -> ft.Container:
         """Painel central com SOMENTE a animação da lua nas mesmas proporções do calendário."""
         sel_emoji, _ = _compute_moon_phase(cursor)
@@ -1528,6 +1675,138 @@ def main(page: ft.Page):
                     center_moon_only,
                     right_details,
                 ],
+            ),
+        )
+
+    def build_hourly_strip(city, day_str: str, unit: str, unit_sym: str, l: str) -> ft.Container:
+        """Faixa horária com setas em blur nas laterais e transição suave sem subir a página."""
+        hourly_entries = get_hourly_forecast_for_day(city["lat"], city["lon"], day_str, unit)
+        if not hourly_entries:
+            return ft.Container(
+                margin=ft.Margin.only(top=6),
+                content=ft.Text(tr(l, "hourly_unavailable"), size=12, color=ft.Colors.GREY_400),
+            )
+
+        page_size = 8
+        step = 4
+        max_offset = max(0, len(hourly_entries) - page_size)
+        offset = max(0, min(max_offset, int(state["hourly_offsets"].get(day_str, 0))))
+        state["hourly_offsets"][day_str] = offset
+
+        def make_hour_cards(start_idx: int) -> list[ft.Control]:
+            cards = []
+            for entry in hourly_entries[start_idx : start_idx + page_size]:
+                h_temp = "--" if entry["temp"] is None else f"{round(entry['temp'])}{unit_sym}"
+                h_icon = get_weather_icon(
+                    entry["code"],
+                    is_day=entry["is_day"],
+                    temp=entry["temp"] if entry["temp"] is not None else 20,
+                    unit=unit,
+                )
+                h_precip = float(entry["precip"] or 0.0)
+                cards.append(
+                    ft.Container(
+                        expand=True,
+                        padding=ft.Padding.only(left=4, right=4, top=8, bottom=8),
+                        border_radius=8,
+                        bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
+                        content=ft.Column(
+                            spacing=3,
+                            tight=True,
+                            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                            controls=[
+                                ft.Text(entry["time"], size=11, weight=ft.FontWeight.W_600),
+                                ft.Text(h_icon, size=18),
+                                ft.Text(h_temp, size=13, weight=ft.FontWeight.BOLD),
+                                ft.Text(f"💧 {h_precip:.1f}", size=10, color=ft.Colors.CYAN_200),
+                            ],
+                        ),
+                    )
+                )
+            return cards
+
+        sliding_track = ft.Container(
+            offset=ft.Offset(0, 0),
+            opacity=1.0,
+            animate_offset=ft.Animation(240, ft.AnimationCurve.EASE_OUT_CUBIC),
+            animate_opacity=ft.Animation(200, ft.AnimationCurve.EASE_OUT),
+            content=ft.Row(spacing=6, controls=make_hour_cards(offset)),
+        )
+
+        prev_btn = ft.IconButton(
+            icon=ft.Icons.CHEVRON_LEFT,
+            tooltip=tr(l, "prev_hours_tooltip"),
+            disabled=offset <= 0,
+            icon_color=ft.Colors.WHITE,
+        )
+        next_btn = ft.IconButton(
+            icon=ft.Icons.CHEVRON_RIGHT,
+            tooltip=tr(l, "next_hours_tooltip"),
+            disabled=offset >= max_offset,
+            icon_color=ft.Colors.WHITE,
+        )
+
+        def shift_window(delta: int):
+            cur_off = int(state["hourly_offsets"].get(day_str, 0))
+            new_off = max(0, min(max_offset, cur_off + delta))
+            if new_off == cur_off:
+                return
+            state["hourly_offsets"][day_str] = new_off
+            sliding_track.content = ft.Row(spacing=6, controls=make_hour_cards(new_off))
+            sliding_track.offset = ft.Offset(0.14 if delta < 0 else -0.14, 0)
+            sliding_track.opacity = 0.45
+            prev_btn.disabled = new_off <= 0
+            next_btn.disabled = new_off >= max_offset
+            sliding_track.update()
+            prev_btn.update()
+            next_btn.update()
+
+            def settle():
+                sliding_track.offset = ft.Offset(0, 0)
+                sliding_track.opacity = 1.0
+                try:
+                    sliding_track.update()
+                except Exception:
+                    pass
+
+            threading.Timer(0.03, settle).start()
+
+        prev_btn.on_click = lambda e: shift_window(-step)
+        next_btn.on_click = lambda e: shift_window(step)
+
+        left_blur = ft.Container(
+            left=0,
+            top=0,
+            bottom=0,
+            width=42,
+            border_radius=ft.BorderRadius.only(top_left=8, bottom_left=8),
+            blur=ft.Blur(8, 8, ft.BlurTileMode.CLAMP),
+            bgcolor=ft.Colors.with_opacity(0.65, ft.Colors.BLACK),
+            alignment=ft.Alignment.CENTER,
+            content=prev_btn,
+        )
+        right_blur = ft.Container(
+            right=0,
+            top=0,
+            bottom=0,
+            width=42,
+            border_radius=ft.BorderRadius.only(top_right=8, bottom_right=8),
+            blur=ft.Blur(8, 8, ft.BlurTileMode.CLAMP),
+            bgcolor=ft.Colors.with_opacity(0.65, ft.Colors.BLACK),
+            alignment=ft.Alignment.CENTER,
+            content=next_btn,
+        )
+
+        return ft.Container(
+            margin=ft.Margin.only(top=6),
+            clip_behavior=ft.ClipBehavior.HARD_EDGE,
+            border_radius=8,
+            content=ft.Stack(
+                controls=[
+                    sliding_track,
+                    left_blur,
+                    right_blur,
+                ]
             ),
         )
 
@@ -1868,153 +2147,6 @@ def main(page: ft.Page):
             state["unit"] = "fahrenheit" if state["unit"] == "celsius" else "celsius"
             render_details_view(city, replace_top=True)
 
-        def build_hourly_strip(day_str: str, hourly_entries: list[dict]) -> ft.Container:
-            """Constrói a faixa horária com atualização in-place (sem subir a página) e transição suave."""
-            window_size = 8
-            total_hours = len(hourly_entries)
-            max_offset = max(0, total_hours - window_size)
-
-            def build_cards_row(offset_val: int) -> ft.Row:
-                visible = hourly_entries[offset_val : offset_val + window_size]
-                cards = []
-                for entry in visible:
-                    h_temp = "--" if entry["temp"] is None else f"{round(entry['temp'])}{unit_sym}"
-                    h_icon = get_weather_icon(
-                        entry["code"],
-                        is_day=entry["is_day"],
-                        temp=entry["temp"] if entry["temp"] is not None else 20,
-                        unit=unit,
-                    )
-                    h_precip = float(entry["precip"] or 0.0)
-                    cards.append(
-                        ft.Container(
-                            expand=1,
-                            padding=ft.Padding.only(left=6, right=6, top=8, bottom=8),
-                            border_radius=8,
-                            bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
-                            content=ft.Column(
-                                spacing=3,
-                                tight=True,
-                                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-                                controls=[
-                                    ft.Text(entry["time"], size=11, weight=ft.FontWeight.W_600),
-                                    ft.Text(h_icon, size=18),
-                                    ft.Text(h_temp, size=13, weight=ft.FontWeight.BOLD),
-                                    ft.Text(f"💧 {h_precip:.1f}", size=10, color=ft.Colors.CYAN_200),
-                                ],
-                            ),
-                        )
-                    )
-                return ft.Row(spacing=6, controls=cards)
-
-            cur_offset = max(0, min(max_offset, int(state["hourly_offsets"].get(day_str, 0))))
-            state["hourly_offsets"][day_str] = cur_offset
-
-            sliding_track = ft.Container(
-                padding=ft.Padding.only(left=40, right=40),
-                offset=ft.Offset(0, 0),
-                opacity=1.0,
-                animate_offset=ft.Animation(260, ft.AnimationCurve.EASE_OUT_CUBIC),
-                animate_opacity=ft.Animation(220, ft.AnimationCurve.EASE_OUT),
-                content=build_cards_row(cur_offset),
-            )
-
-            left_icon_btn = ft.IconButton(
-                icon=ft.Icons.CHEVRON_LEFT,
-                icon_color=ft.Colors.WHITE if cur_offset > 0 else ft.Colors.GREY_600,
-                tooltip=tr(l, "prev_hours_tooltip"),
-                disabled=cur_offset <= 0,
-            )
-            right_icon_btn = ft.IconButton(
-                icon=ft.Icons.CHEVRON_RIGHT,
-                icon_color=ft.Colors.WHITE if cur_offset < max_offset else ft.Colors.GREY_600,
-                tooltip=tr(l, "next_hours_tooltip"),
-                disabled=cur_offset >= max_offset,
-            )
-
-            anim_lock = {"busy": False}
-
-            async def animate_shift(delta: int):
-                if anim_lock["busy"]:
-                    return
-                old_offset = max(0, min(max_offset, int(state["hourly_offsets"].get(day_str, 0))))
-                new_offset = max(0, min(max_offset, old_offset + delta))
-                if new_offset == old_offset:
-                    return
-
-                anim_lock["busy"] = True
-                sliding_track.offset = ft.Offset(-0.08 if delta > 0 else 0.08, 0)
-                sliding_track.opacity = 0.25
-                sliding_track.update()
-                await asyncio.sleep(0.14)
-
-                state["hourly_offsets"][day_str] = new_offset
-                sliding_track.content = build_cards_row(new_offset)
-                sliding_track.offset = ft.Offset(0.08 if delta > 0 else -0.08, 0)
-                sliding_track.opacity = 0.25
-
-                left_icon_btn.disabled = new_offset <= 0
-                left_icon_btn.icon_color = ft.Colors.WHITE if new_offset > 0 else ft.Colors.GREY_600
-                right_icon_btn.disabled = new_offset >= max_offset
-                right_icon_btn.icon_color = ft.Colors.WHITE if new_offset < max_offset else ft.Colors.GREY_600
-                left_icon_btn.update()
-                right_icon_btn.update()
-                sliding_track.update()
-                await asyncio.sleep(0.03)
-
-                sliding_track.offset = ft.Offset(0, 0)
-                sliding_track.opacity = 1.0
-                sliding_track.update()
-                await asyncio.sleep(0.24)
-                anim_lock["busy"] = False
-
-            left_icon_btn.on_click = lambda e: page.run_task(animate_shift, -4)
-            right_icon_btn.on_click = lambda e: page.run_task(animate_shift, 4)
-
-            left_arrow = ft.Container(
-                width=36,
-                height=96,
-                border_radius=10,
-                bgcolor=ft.Colors.with_opacity(0.65, ft.Colors.BLACK),
-                blur=ft.Blur(8, 8, ft.BlurTileMode.CLAMP),
-                alignment=ft.Alignment.CENTER,
-                content=left_icon_btn,
-            )
-            right_arrow = ft.Container(
-                width=36,
-                height=96,
-                border_radius=10,
-                bgcolor=ft.Colors.with_opacity(0.65, ft.Colors.BLACK),
-                blur=ft.Blur(8, 8, ft.BlurTileMode.CLAMP),
-                alignment=ft.Alignment.CENTER,
-                content=right_icon_btn,
-            )
-
-            return ft.Container(
-                margin=ft.Margin.only(top=6),
-                clip_behavior=ft.ClipBehavior.HARD_EDGE,
-                content=ft.Stack(
-                    alignment=ft.Alignment.CENTER,
-                    controls=[
-                        sliding_track,
-                        ft.Container(
-                            left=0,
-                            top=0,
-                            bottom=0,
-                            alignment=ft.Alignment.CENTER_LEFT,
-                            content=left_arrow,
-                        ),
-                        ft.Container(
-                            right=0,
-                            top=0,
-                            bottom=0,
-                            alignment=ft.Alignment.CENTER_RIGHT,
-                            content=right_arrow,
-                        ),
-                    ],
-                ),
-            )
-
         daily_codes = daily.get("weather_code", [])
         days_column = ft.Column(spacing=6)
         for i in range(len(daily["time"])):
@@ -2024,85 +2156,76 @@ def main(page: ft.Page):
             day_icon = get_weather_icon(day_code, is_day=1, temp=day_min, unit=unit)
             is_expanded = day_str in state["expanded_days"]
 
+            hourly_slot = ft.Container(
+                content=build_hourly_strip(city, day_str, unit, unit_sym, l) if is_expanded else None
+            )
             expand_btn = ft.IconButton(
                 icon=ft.Icons.EXPAND_LESS if is_expanded else ft.Icons.EXPAND_MORE,
                 tooltip=tr(l, "collapse_day_tooltip" if is_expanded else "expand_day_tooltip"),
             )
 
-            day_row = ft.Row(
-                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                controls=[
-                    ft.Text(day_str, weight=ft.FontWeight.BOLD),
-                    ft.Text(
-                        tr(
-                            l,
-                            "min_max",
-                            min=round(day_min),
-                            unit=unit_sym,
-                            max=round(daily["temperature_2m_max"][i]),
-                        )
-                    ),
-                    ft.Row(
-                        spacing=4,
-                        tight=True,
-                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                        controls=[
-                            ft.Text(f"{day_icon} {daily['precipitation_sum'][i]} mm"),
-                            expand_btn,
-                        ],
-                    ),
-                ],
-            )
-
-            hourly_slot = ft.Container()
-            if is_expanded:
-                hourly_entries = get_hourly_forecast_for_day(city["lat"], city["lon"], day_str, unit)
-                if hourly_entries:
-                    hourly_slot.content = build_hourly_strip(day_str, hourly_entries)
-                else:
-                    hourly_slot.content = ft.Container(
-                        margin=ft.Margin.only(top=6),
-                        content=ft.Text(tr(l, "hourly_unavailable"), size=12, color=ft.Colors.GREY_400),
-                    )
-
             day_card = ft.Container(
                 padding=ft.Padding.only(left=10, right=4, top=4, bottom=8),
                 border_radius=8,
                 bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
-                content=ft.Column(spacing=0, controls=[day_row, hourly_slot]),
+                content=ft.Column(
+                    spacing=0,
+                    controls=[
+                        ft.Row(
+                            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                            controls=[
+                                ft.Text(day_str, weight=ft.FontWeight.BOLD),
+                                ft.Text(
+                                    tr(
+                                        l,
+                                        "min_max",
+                                        min=round(day_min),
+                                        unit=unit_sym,
+                                        max=round(daily["temperature_2m_max"][i]),
+                                    )
+                                ),
+                                ft.Row(
+                                    spacing=4,
+                                    tight=True,
+                                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                    controls=[
+                                        ft.Text(f"{day_icon} {daily['precipitation_sum'][i]} mm"),
+                                        expand_btn,
+                                    ],
+                                ),
+                            ],
+                        ),
+                        hourly_slot,
+                    ],
+                ),
             )
 
-            def make_day_toggle(d_str: str, btn: ft.IconButton, slot: ft.Container, card: ft.Container):
-                def _on_toggle(e):
+            def make_day_toggle(d_str: str, h_slot: ft.Container, btn: ft.IconButton, card: ft.Container):
+                def _toggle(e):
                     expanded = state["expanded_days"]
                     if d_str in expanded:
                         expanded.remove(d_str)
-                        btn.icon = ft.Icons.EXPAND_MORE
-                        btn.tooltip = tr(l, "expand_day_tooltip")
-                        slot.content = None
+                        now_exp = False
                     else:
                         expanded.add(d_str)
-                        state["hourly_offsets"].setdefault(d_str, 0)
-                        btn.icon = ft.Icons.EXPAND_LESS
-                        btn.tooltip = tr(l, "collapse_day_tooltip")
-                        entries = get_hourly_forecast_for_day(city["lat"], city["lon"], d_str, unit)
-                        if entries:
-                            slot.content = build_hourly_strip(d_str, entries)
-                        else:
-                            slot.content = ft.Container(
-                                margin=ft.Margin.only(top=6),
-                                content=ft.Text(tr(l, "hourly_unavailable"), size=12, color=ft.Colors.GREY_400),
-                            )
+                        now_exp = True
+                    btn.icon = ft.Icons.EXPAND_LESS if now_exp else ft.Icons.EXPAND_MORE
+                    btn.tooltip = tr(l, "collapse_day_tooltip" if now_exp else "expand_day_tooltip")
+                    h_slot.content = (
+                        build_hourly_strip(city, d_str, unit, unit_sym, l) if now_exp else None
+                    )
                     card.update()
 
-                return _on_toggle
+                return _toggle
 
-            expand_btn.on_click = make_day_toggle(day_str, expand_btn, hourly_slot, day_card)
+            expand_btn.on_click = make_day_toggle(day_str, hourly_slot, expand_btn, day_card)
             days_column.controls.append(day_card)
 
         clock_label = get_city_clock_label(city["lat"], city["lon"])
         title_text = f"{city['name']} - {clock_label}" if clock_label else city["name"]
+        temp_str = f"{round(cur['temperature_2m'])}{unit_sym}"
+        feels_str = f"{round(cur['apparent_temperature'])}{unit_sym}"
 
         view = ft.View(
             route=f"/details/{city['name']}",
@@ -2112,22 +2235,22 @@ def main(page: ft.Page):
                     leading=ft.IconButton(
                         ft.Icons.ARROW_BACK,
                         on_click=lambda e: (
-                            state.update({
-                                "selected_city": None,
-                                "moon_calendar_open": False,
-                                "expanded_days": set(),
-                                "hourly_offsets": {},
-                            }),
+                            state.update({"selected_city": None, "moon_calendar_open": False, "expanded_days": set()}),
                             page.views.pop(),
                             render_cities(),
                             page.update(),
                         ),
                     ),
                     actions=[
+                        ft.IconButton(
+                            icon=ft.Icons.SHARE,
+                            tooltip=tr(l, "share_tooltip"),
+                            on_click=lambda e: open_share_dialog(city, temp_str, feels_str, l),
+                        ),
                         ft.TextButton(
                             content=tr(l, "switch_unit", unit="°F" if unit == "celsius" else "°C"),
                             on_click=toggle_unit,
-                        )
+                        ),
                     ],
                 ),
                 ft.ListView(
@@ -2140,11 +2263,7 @@ def main(page: ft.Page):
                             vertical_alignment=ft.CrossAxisAlignment.CENTER,
                             controls=[
                                 ft.Text(icon_str, size=48),
-                                ft.Text(
-                                    f"{round(cur['temperature_2m'])}{unit_sym}",
-                                    size=48,
-                                    weight=ft.FontWeight.BOLD,
-                                ),
+                                ft.Text(temp_str, size=48, weight=ft.FontWeight.BOLD),
                             ],
                         ),
                         ft.Text(
