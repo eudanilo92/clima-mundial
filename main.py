@@ -69,6 +69,16 @@ I18N = {
         "share_subject": "Previsão do tempo: {city} ({temp})",
         "share_body": "{city}: {temp} (sensação {feels}) • {url}",
         "close_btn": "Fechar",
+        "loc_consent_title": "Detectar localização atual",
+        "loc_consent_desc": "Deseja permitir que o navegador solicite sua localização atual para adicionar uma cidade com o clima local (mantendo São Paulo)?",
+        "loc_allow_btn": "Permitir e detectar",
+        "loc_deny_btn": "Não permitir",
+        "loc_tooltip": "Detectar localização atual",
+        "loc_detecting": "Solicitando permissão de localização no navegador...",
+        "loc_unavailable": "Geolocalização não disponível neste navegador.",
+        "loc_denied": "Permissão de localização negada ou indisponível.",
+        "loc_added": "Localização atual adicionada: {city}",
+        "loc_current_label": "Localização atual",
         "search_label": "Digite cidade ou bairro",
         "search_hint": "Ex: Parelheiros, Alphaville, Santi...",
         "search_min_chars": "Digite pelo menos 2 letras...",
@@ -183,6 +193,16 @@ I18N = {
         "share_subject": "Weather forecast: {city} ({temp})",
         "share_body": "{city}: {temp} (feels like {feels}) • {url}",
         "close_btn": "Close",
+        "loc_consent_title": "Detect current location",
+        "loc_consent_desc": "Allow the browser to request your current location to add a local city card (keeping São Paulo)?",
+        "loc_allow_btn": "Allow & detect",
+        "loc_deny_btn": "Don't allow",
+        "loc_tooltip": "Detect current location",
+        "loc_detecting": "Requesting location permission from your browser...",
+        "loc_unavailable": "Geolocation is not available in this browser.",
+        "loc_denied": "Location permission denied or unavailable.",
+        "loc_added": "Current location added: {city}",
+        "loc_current_label": "Current location",
         "search_label": "Enter city or neighborhood",
         "search_hint": "Ex: Parelheiros, Alphaville, Santi...",
         "search_min_chars": "Type at least 2 letters...",
@@ -297,6 +317,16 @@ I18N = {
         "share_subject": "Pronóstico del tiempo: {city} ({temp})",
         "share_body": "{city}: {temp} (sensación {feels}) • {url}",
         "close_btn": "Cerrar",
+        "loc_consent_title": "Detectar ubicación actual",
+        "loc_consent_desc": "¿Permitir que el navegador solicite tu ubicación actual para añadir una ciudad local (manteniendo São Paulo)?",
+        "loc_allow_btn": "Permitir y detectar",
+        "loc_deny_btn": "No permitir",
+        "loc_tooltip": "Detectar ubicación actual",
+        "loc_detecting": "Solicitando permiso de ubicación al navegador...",
+        "loc_unavailable": "La geolocalización no está disponible en este navegador.",
+        "loc_denied": "Permiso de ubicación denegado o no disponible.",
+        "loc_added": "Ubicación actual añadida: {city}",
+        "loc_current_label": "Ubicación actual",
         "search_label": "Escribe ciudad o barrio",
         "search_hint": "Ej: Parelheiros, Alphaville, Santi...",
         "search_min_chars": "Escribe al menos 2 letras...",
@@ -411,6 +441,16 @@ I18N = {
         "share_subject": "Prévisions météo : {city} ({temp})",
         "share_body": "{city} : {temp} (ressenti {feels}) • {url}",
         "close_btn": "Fermer",
+        "loc_consent_title": "Détecter la position actuelle",
+        "loc_consent_desc": "Autoriser le navigateur à demander votre position actuelle pour ajouter une ville locale (en gardant São Paulo) ?",
+        "loc_allow_btn": "Autoriser et détecter",
+        "loc_deny_btn": "Refuser",
+        "loc_tooltip": "Détecter la position actuelle",
+        "loc_detecting": "Demande d'autorisation de localisation au navigateur...",
+        "loc_unavailable": "La géolocalisation n'est pas disponible dans ce navigateur.",
+        "loc_denied": "Autorisation de localisation refusée ou indisponible.",
+        "loc_added": "Position actuelle ajoutée : {city}",
+        "loc_current_label": "Position actuelle",
         "search_label": "Saisir une ville ou un quartier",
         "search_hint": "Ex : Parelheiros, Alphaville, Santi...",
         "search_min_chars": "Saisissez au moins 2 lettres...",
@@ -503,6 +543,12 @@ def tr(lang: str, key: str, **kwargs) -> str:
     return template.format(**kwargs) if kwargs else template
 
 
+def is_daytime_now(client_hour: int | None = None) -> bool:
+    """Retorna True para dia (06:00-17:59) e False para noite (18:00-05:59)."""
+    hour = client_hour if client_hour is not None else datetime.now().hour
+    return 6 <= hour < 18
+
+
 def load_cities():
     if CITIES_FILE.exists():
         return json.loads(CITIES_FILE.read_text(encoding="utf-8"))
@@ -512,6 +558,38 @@ def load_cities():
 
 def save_cities(cities):
     CITIES_FILE.write_text(json.dumps(cities, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _reverse_geocode_city(lat: float, lon: float, lang: str = "pt") -> tuple[str, str]:
+    try:
+        resp = requests.get(
+            "https://nominatim.openstreetmap.org/reverse",
+            params={
+                "lat": lat,
+                "lon": lon,
+                "format": "jsonv2",
+                "accept-language": lang,
+            },
+            headers={"User-Agent": "ClimaMundial/1.0"},
+            timeout=5,
+        )
+        if resp.ok:
+            data = resp.json() or {}
+            addr = data.get("address") or {}
+            name = (
+                addr.get("city")
+                or addr.get("town")
+                or addr.get("municipality")
+                or addr.get("village")
+                or addr.get("suburb")
+                or data.get("name")
+                or f"{lat:.2f}, {lon:.2f}"
+            )
+            country = addr.get("country", "")
+            return (str(name), str(country))
+    except Exception:
+        pass
+    return (f"{lat:.2f}, {lon:.2f}", "")
 
 
 def _resolve_tz_name(lat: float, lon: float) -> str | None:
@@ -543,7 +621,6 @@ def _resolve_tz_name(lat: float, lon: float) -> str | None:
 
 
 def get_city_clock_label(lat: float, lon: float) -> str:
-    """Retorna algo como 'BRT 13:00:05 UTC -03:00' no formato 24h com segundos."""
     tz_name = _resolve_tz_name(lat, lon)
     if not tz_name:
         return ""
@@ -579,7 +656,6 @@ def _format_iso_hm(iso_str: str | None) -> str:
 
 
 def get_sun_times(lat: float, lon: float, weather_data: dict | None = None) -> tuple[str, str]:
-    """Retorna (sunrise_hm, sunset_hm) no formato 24h."""
     daily = (weather_data or {}).get("daily") or {}
     sr_list = daily.get("sunrise") or []
     ss_list = daily.get("sunset") or []
@@ -632,7 +708,6 @@ def _uv_label(uv: float | None, lang: str) -> str:
 
 
 def _compute_moon_phase(dt_utc: datetime) -> tuple[str, str]:
-    """Retorna (emoji, i18n_key) para a fase lunar aproximada."""
     ref = datetime(2000, 1, 6, 18, 14, tzinfo=timezone.utc)
     synodic_month = 29.53058867
     days = (dt_utc - ref).total_seconds() / 86400.0
@@ -655,7 +730,6 @@ def _compute_moon_phase(dt_utc: datetime) -> tuple[str, str]:
 
 
 def _compute_moon_illumination_pct(dt_utc: datetime) -> int:
-    """Retorna iluminação aproximada (0-100%) da lua."""
     ref = datetime(2000, 1, 6, 18, 14, tzinfo=timezone.utc)
     synodic_month = 29.53058867
     days = (dt_utc - ref).total_seconds() / 86400.0
@@ -665,7 +739,6 @@ def _compute_moon_illumination_pct(dt_utc: datetime) -> int:
 
 
 def _find_next_phase_date(start_dt_utc: datetime) -> datetime:
-    """Encontra o próximo dia (UTC) em que a fase lunar muda em relação a start_dt_utc."""
     _, current_key = _compute_moon_phase(start_dt_utc)
     for offset in range(1, 35):
         candidate = start_dt_utc + timedelta(days=offset)
@@ -676,16 +749,11 @@ def _find_next_phase_date(start_dt_utc: datetime) -> datetime:
 
 
 def _fallback_moon_times(lat: float, lon: float, tz_name: str | None, date_str: str | None = None) -> tuple[str, str]:
-    """Fallback via API pública de efemérides (sunrise-sunset.org) caso a Open-Meteo não envie lua."""
     try:
         params = {"lat": lat, "lng": lon, "formatted": 0}
         if date_str:
             params["date"] = date_str
-        resp = requests.get(
-            "https://api.sunrise-sunset.org/json",
-            params=params,
-            timeout=5,
-        )
+        resp = requests.get("https://api.sunrise-sunset.org/json", params=params, timeout=5)
         if resp.ok:
             res = resp.json().get("results") or {}
             tz = ZoneInfo(tz_name) if tz_name else timezone.utc
@@ -709,7 +777,6 @@ def get_moon_times_for_date(
     fallback_rise: str = "--:--",
     fallback_set: str = "--:--",
 ) -> tuple[str, str]:
-    """Busca nascente e poente da lua para uma data específica (com cache)."""
     date_str = target_date_utc.strftime("%Y-%m-%d")
     cache_key = (round(float(lat), 2), round(float(lon), 2), date_str)
     if cache_key in _MOON_TIMES_CACHE:
@@ -752,7 +819,6 @@ def get_moon_times_for_date(
 
 
 def get_weather_extras(lat: float, lon: float, is_coastal: bool) -> dict:
-    """Busca UV máximo, visibilidade atual (m), direção/rajada do vento e nascente/poente da lua."""
     cache_key = (round(float(lat), 2), round(float(lon), 2))
     cached = _EXTRAS_CACHE.get(cache_key)
     if cached is not None:
@@ -839,7 +905,6 @@ def get_weather_extras(lat: float, lon: float, is_coastal: bool) -> dict:
 
 
 def get_hourly_forecast_for_day(lat: float, lon: float, day_str: str, unit: str) -> list[dict]:
-    """Retorna lista de entradas horárias para o dia YYYY-MM-DD na unidade selecionada."""
     cache_key = (round(float(lat), 2), round(float(lon), 2), unit)
     by_day = _HOURLY_CACHE.get(cache_key)
     if by_day is None:
@@ -886,8 +951,7 @@ def get_hourly_forecast_for_day(lat: float, lon: float, day_str: str, unit: str)
     return by_day.get(day_str, [])
 
 
-def build_weather_alerts(city, cur_c: dict, extras: dict, lang: str) -> list[tuple[str, ft.Color]]:
-    """Retorna lista de (mensagem, cor_fundo) para alertas/possibilidades meteorológicas."""
+def build_weather_alerts(city, cur_c: dict, extras: dict, lang: str, is_day: bool = False) -> list[tuple[str, ft.Color]]:
     alerts: list[tuple[str, ft.Color]] = []
     code = int(cur_c.get("weather_code") or 0)
     wind_kmh = float(cur_c.get("wind_speed_10m") or 0.0)
@@ -898,16 +962,18 @@ def build_weather_alerts(city, cur_c: dict, extras: dict, lang: str) -> list[tup
     lat = abs(float(city.get("lat") or 0.0))
     wave_m = extras.get("max_wave_m")
 
+    neutral_bg = ft.Colors.GREY_200 if is_day else ft.Colors.SURFACE_CONTAINER_HIGHEST
+
     if code in (96, 99) and gusts_kmh >= 85:
-        alerts.append((f"🌪️ {tr(lang, 'alert_tornado_high')}", ft.Colors.RED_900))
+        alerts.append((f"🌪️ {tr(lang, 'alert_tornado_high')}", ft.Colors.RED_800 if is_day else ft.Colors.RED_900))
     elif code >= 95 and gusts_kmh >= 65:
-        alerts.append((f"🌪️ {tr(lang, 'alert_tornado_watch')}", ft.Colors.DEEP_ORANGE_900))
+        alerts.append((f"🌪️ {tr(lang, 'alert_tornado_watch')}", ft.Colors.DEEP_ORANGE_800 if is_day else ft.Colors.DEEP_ORANGE_900))
 
     tropical_band = lat <= 35.0
     if is_coastal and gusts_kmh >= 118 and tropical_band:
-        alerts.append((f"🌀 {tr(lang, 'alert_hurricane_high')}", ft.Colors.RED_900))
+        alerts.append((f"🌀 {tr(lang, 'alert_hurricane_high')}", ft.Colors.RED_800 if is_day else ft.Colors.RED_900))
     elif is_coastal and (gusts_kmh >= 85 or (wave_m is not None and wave_m >= 5.0)):
-        alerts.append((f"🌀 {tr(lang, 'alert_hurricane_watch')}", ft.Colors.BLUE_900))
+        alerts.append((f"🌀 {tr(lang, 'alert_hurricane_watch')}", ft.Colors.BLUE_800 if is_day else ft.Colors.BLUE_900))
 
     max_list = extras.get("daily_max_c") or []
     min_list = extras.get("daily_min_c") or []
@@ -917,21 +983,20 @@ def build_weather_alerts(city, cur_c: dict, extras: dict, lang: str) -> list[tup
     cold_days = sum(1 for v in min_list[:3] if v <= 0.0)
 
     if peak_max >= 38.0 or hot_days >= 2:
-        alerts.append((f"🔥 {tr(lang, 'alert_heatwave')}", ft.Colors.AMBER_900))
+        alerts.append((f"🔥 {tr(lang, 'alert_heatwave')}", ft.Colors.AMBER_800 if is_day else ft.Colors.AMBER_900))
     if low_min <= -5.0 or cold_days >= 2:
-        alerts.append((f"🥶 {tr(lang, 'alert_coldwave')}", ft.Colors.INDIGO_900))
+        alerts.append((f"🥶 {tr(lang, 'alert_coldwave')}", ft.Colors.INDIGO_800 if is_day else ft.Colors.INDIGO_900))
 
     if not alerts:
-        alerts.append((f"✅ {tr(lang, 'alert_none')}", ft.Colors.SURFACE_CONTAINER_HIGHEST))
+        alerts.append((f"✅ {tr(lang, 'alert_none')}", neutral_bg))
 
     return alerts
 
 
-def build_sun_badge(mode: str) -> ft.Container:
-    """Desenho compacto de nascer ('rise') ou pôr ('set') do sol usando Stack/Container."""
+def build_sun_badge(mode: str, is_day: bool = False) -> ft.Container:
     is_rise = mode == "rise"
-    sun_color = ft.Colors.AMBER_300 if is_rise else ft.Colors.DEEP_ORANGE_400
-    horizon_color = ft.Colors.CYAN_200 if is_rise else ft.Colors.INDIGO_200
+    sun_color = ft.Colors.AMBER_500 if (is_day and is_rise) else (ft.Colors.AMBER_300 if is_rise else ft.Colors.DEEP_ORANGE_400)
+    horizon_color = ft.Colors.GREY_700 if is_day else (ft.Colors.CYAN_200 if is_rise else ft.Colors.INDIGO_200)
     arrow_icon = ft.Icons.ARROW_UPWARD if is_rise else ft.Icons.ARROW_DOWNWARD
     sun_top = 12 if is_rise else 18
 
@@ -940,59 +1005,34 @@ def build_sun_badge(mode: str) -> ft.Container:
         height=40,
         content=ft.Stack(
             controls=[
-                ft.Container(
-                    left=16,
-                    top=sun_top,
-                    width=22,
-                    height=22,
-                    border_radius=11,
-                    bgcolor=sun_color,
-                ),
-                ft.Container(
-                    left=0,
-                    top=33,
-                    width=54,
-                    height=2,
-                    bgcolor=horizon_color,
-                ),
-                ft.Container(
-                    right=0,
-                    top=0,
-                    content=ft.Icon(arrow_icon, size=14, color=ft.Colors.WHITE),
-                ),
+                ft.Container(left=16, top=sun_top, width=22, height=22, border_radius=11, bgcolor=sun_color),
+                ft.Container(left=0, top=33, width=54, height=2, bgcolor=horizon_color),
+                ft.Container(right=0, top=0, content=ft.Icon(arrow_icon, size=14, color=ft.Colors.GREY_900 if is_day else ft.Colors.WHITE)),
             ]
         ),
     )
 
 
 def get_air_quality_data(lat: float, lon: float) -> dict:
-    """Consulta CO₂ (ppm) e Qualidade do Ar (European AQI) via Open-Meteo Air Quality API."""
     result = {"co2_ppm": None, "aqi": None}
     try:
         resp = requests.get(
             "https://air-quality-api.open-meteo.com/v1/air-quality",
-            params={
-                "latitude": lat,
-                "longitude": lon,
-                "current": "carbon_dioxide,european_aqi",
-            },
+            params={"latitude": lat, "longitude": lon, "current": "carbon_dioxide,european_aqi"},
             timeout=6,
         )
         if resp.ok:
             cur = resp.json().get("current") or {}
-            co2_val = cur.get("carbon_dioxide")
-            aqi_val = cur.get("european_aqi")
-            if co2_val is not None:
-                result["co2_ppm"] = float(co2_val)
-            if aqi_val is not None:
-                result["aqi"] = float(aqi_val)
+            if cur.get("carbon_dioxide") is not None:
+                result["co2_ppm"] = float(cur["carbon_dioxide"])
+            if cur.get("european_aqi") is not None:
+                result["aqi"] = float(cur["european_aqi"])
     except Exception:
         pass
     return result
 
 
 def aqi_status_label(aqi: float, lang: str = "pt") -> str:
-    """Retorna a classificação textual para o European AQI no idioma selecionado."""
     if aqi <= 20:
         return tr(lang, "aqi_good")
     if aqi <= 40:
@@ -1019,6 +1059,8 @@ def main(page: ft.Page):
         "moon_cursor_utc": datetime.now(timezone.utc),
         "expanded_days": set(),
         "hourly_offsets": {},
+        "client_hour": None,
+        "is_day": is_daytime_now(),
     }
     search_timer = {"handle": None}
     search_seq = {"id": 0}
@@ -1028,18 +1070,100 @@ def main(page: ft.Page):
     cards_map = {}
     card_refs = {}
     clock_task = {"task": None}
+    applying_theme = {"active": False}
 
     def lang() -> str:
         return state["lang"]
 
+    def palette() -> dict:
+        if state["is_day"]:
+            return {
+                "bg": ft.Colors.WHITE,
+                "surface_low": ft.Colors.GREY_100,
+                "surface_high": ft.Colors.GREY_200,
+                "text": ft.Colors.GREY_900,
+                "muted": ft.Colors.GREY_700,
+                "border": ft.Colors.GREY_300,
+                "appbar_bg": ft.Colors.WHITE,
+                "quote_bg": ft.Colors.BLUE_50,
+                "card_bg": ft.Colors.GREY_50,
+            }
+        return {
+            "bg": "#111315",
+            "surface_low": ft.Colors.SURFACE_CONTAINER_LOW,
+            "surface_high": ft.Colors.SURFACE_CONTAINER_HIGHEST,
+            "text": ft.Colors.WHITE,
+            "muted": ft.Colors.GREY_400,
+            "border": ft.Colors.GREY_800,
+            "appbar_bg": "#16191D",
+            "quote_bg": ft.Colors.BLUE_GREY_900,
+            "card_bg": ft.Colors.SURFACE_CONTAINER_LOW,
+        }
+
+    def sync_theme_from_device_and_apply(force_redraw: bool = False):
+        if applying_theme["active"]:
+            return
+        applying_theme["active"] = True
+        try:
+            prev_day = state["is_day"]
+            now_day = is_daytime_now(state["client_hour"])
+            state["is_day"] = now_day
+            pal = palette()
+
+            page.theme_mode = ft.ThemeMode.LIGHT if now_day else ft.ThemeMode.DARK
+            page.bgcolor = pal["bg"]
+            if page.appbar is not None:
+                page.appbar.bgcolor = pal["appbar_bg"]
+                page.appbar.color = pal["text"]
+            for v in page.views:
+                v.bgcolor = pal["bg"]
+                if v.appbar is not None:
+                    v.appbar.bgcolor = pal["appbar_bg"]
+                    v.appbar.color = pal["text"]
+
+            if hasattr(page, "run_javascript"):
+                js_hour = """
+                (() => {
+                    try { return new Date().getHours(); } catch (e) { return null; }
+                })()
+                """
+                res = page.run_javascript(js_hour)
+                if asyncio.iscoroutine(res):
+                    async def _sync_hour():
+                        try:
+                            val = await res
+                            if isinstance(val, (int, float)):
+                                h = int(val)
+                                state["client_hour"] = h
+                                computed_day = is_daytime_now(h)
+                                if computed_day != state["is_day"]:
+                                    state["is_day"] = computed_day
+                                    sync_theme_from_device_and_apply(force_redraw=True)
+                        except Exception:
+                            pass
+                    page.run_task(_sync_hour)
+                elif isinstance(res, (int, float)):
+                    state["client_hour"] = int(res)
+                    state["is_day"] = is_daytime_now(int(res))
+
+            if force_redraw or prev_day != state["is_day"]:
+                render_cities()
+                if state["selected_city"] is not None and len(page.views) > 1:
+                    render_details_view(state["selected_city"], replace_top=True)
+        finally:
+            applying_theme["active"] = False
+
+    page.on_event = lambda e: sync_theme_from_device_and_apply(force_redraw=False)
+
     page.title = tr(lang(), "page_title")
-    page.theme_mode = ft.ThemeMode.DARK
+    page.theme_mode = ft.ThemeMode.LIGHT if state["is_day"] else ft.ThemeMode.DARK
+    page.bgcolor = palette()["bg"]
     page.window_width = 500
     page.window_height = 760
 
     cities_list_view = ft.ListView(expand=True, spacing=8, padding=12)
-    globe_status = ft.Text("", size=13, color=ft.Colors.GREY_400)
-    status_snack = ft.SnackBar(content=ft.Text(""), duration=2000)
+    globe_status = ft.Text("", size=13, color=palette()["muted"])
+    status_snack = ft.SnackBar(content=ft.Text(""), duration=2500)
     page.overlay.append(status_snack)
 
     def show_toast(msg: str):
@@ -1078,6 +1202,7 @@ def main(page: ft.Page):
         ).start()
 
     def open_details(city):
+        sync_theme_from_device_and_apply(force_redraw=False)
         state["selected_city"] = city
         state["moon_calendar_open"] = False
         state["moon_cursor_utc"] = datetime.now(timezone.utc)
@@ -1085,8 +1210,23 @@ def main(page: ft.Page):
         state["hourly_offsets"] = {}
         render_details_view(city)
 
+    def refresh_single_city_details(city):
+        sync_theme_from_device_and_apply(force_redraw=False)
+        key = city_key(city)
+        coord_key = (round(float(city["lat"]), 2), round(float(city["lon"]), 2))
+        for u in ("celsius", "fahrenheit"):
+            prefetch_cache.pop((key, u), None)
+            _HOURLY_CACHE.pop((coord_key[0], coord_key[1], u), None)
+        _EXTRAS_CACHE.pop(coord_key, None)
+        for k in [k for k in _MOON_TIMES_CACHE if k[0] == coord_key[0] and k[1] == coord_key[1]]:
+            _MOON_TIMES_CACHE.pop(k, None)
+        render_details_view(city, replace_top=True)
+        now_str = datetime.now().strftime("%H:%M:%S")
+        show_toast(tr(lang(), "updated_at", time=now_str))
+
     def remove_city(city):
         nonlocal cities
+        sync_theme_from_device_and_apply(force_redraw=False)
         key = city_key(city)
         cities = [c for c in cities if city_key(c) != key]
         state["temps_map"].pop(key, None)
@@ -1102,6 +1242,7 @@ def main(page: ft.Page):
 
     def pin_city_to_top(city):
         nonlocal cities
+        sync_theme_from_device_and_apply(force_redraw=False)
         key = city_key(city)
         target = None
         remaining = []
@@ -1120,18 +1261,21 @@ def main(page: ft.Page):
 
     def build_city_card(city, temp_str, icon_str="🌡️"):
         l = lang()
+        pal = palette()
+        is_day = state["is_day"]
         key = city_key(city)
         threshold = 110.0
         drag_x = 0.0
         is_pinned = bool(city.get("pinned", False))
+        is_current_loc = bool(city.get("is_current_location", False))
 
         icon_text = ft.Text(icon_str, size=24)
-        temp_text = ft.Text(temp_str, size=20, weight=ft.FontWeight.W_600)
+        temp_text = ft.Text(temp_str, size=20, weight=ft.FontWeight.W_600, color=pal["text"])
         clock_label = get_city_clock_label(city["lat"], city["lon"])
         clock_text = ft.Text(
             f" - {clock_label}" if clock_label else "",
             size=13,
-            color=ft.Colors.GREY_300,
+            color=pal["muted"],
             overflow=ft.TextOverflow.ELLIPSIS,
         )
         card_refs[key] = (icon_text, temp_text, clock_text, city)
@@ -1139,7 +1283,7 @@ def main(page: ft.Page):
         background = ft.Container(
             border_radius=12,
             padding=ft.Padding.only(left=18, right=18),
-            bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
+            bgcolor=pal["surface_low"],
             content=ft.Row(
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -1162,21 +1306,31 @@ def main(page: ft.Page):
             ),
         )
 
+        subtitle_text = (
+            f"{tr(l, 'loc_current_label')} • {city.get('country', '')}".strip(" •")
+            if is_current_loc
+            else city.get("country", "")
+        )
+
         card = ft.Card(
             margin=0,
+            color=pal["card_bg"],
             content=ft.ListTile(
                 title=ft.Row(
                     spacing=6,
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     controls=[
-                        ft.Icon(ft.Icons.PUSH_PIN, size=16, color=ft.Colors.AMBER_300)
+                        ft.Icon(ft.Icons.MY_LOCATION, size=16, color=ft.Colors.CYAN_700 if is_day else ft.Colors.CYAN_300)
+                        if is_current_loc
+                        else ft.Container(width=0),
+                        ft.Icon(ft.Icons.PUSH_PIN, size=16, color=ft.Colors.AMBER_700 if is_day else ft.Colors.AMBER_300)
                         if is_pinned
                         else ft.Container(width=0),
-                        ft.Text(city["name"], weight=ft.FontWeight.BOLD, size=18),
+                        ft.Text(city["name"], weight=ft.FontWeight.BOLD, size=18, color=pal["text"]),
                         clock_text,
                     ],
                 ),
-                subtitle=ft.Text(city.get("country", "")),
+                subtitle=ft.Text(subtitle_text, color=pal["muted"]),
                 trailing=ft.Row(
                     tight=True,
                     spacing=6,
@@ -1186,12 +1340,13 @@ def main(page: ft.Page):
                         temp_text,
                         ft.IconButton(
                             icon=ft.Icons.DELETE_OUTLINE,
-                            icon_color=ft.Colors.RED_300,
+                            icon_color=ft.Colors.RED_600 if is_day else ft.Colors.RED_300,
                             tooltip=tr(l, "remove_tooltip"),
                             on_click=lambda e, c=city: remove_city(c),
                         ),
                         ft.IconButton(
                             icon=ft.Icons.CHEVRON_RIGHT,
+                            icon_color=pal["text"],
                             tooltip=tr(l, "details_tooltip"),
                             on_click=lambda e, c=city: open_details(c),
                         ),
@@ -1216,26 +1371,22 @@ def main(page: ft.Page):
             drag_x += e.delta_x
             clamped = max(-180.0, min(180.0, drag_x))
             foreground.offset = ft.Offset(clamped / 320.0, 0)
-
             if drag_x >= threshold:
                 background.bgcolor = ft.Colors.BLUE_700
             elif drag_x <= -threshold:
                 background.bgcolor = ft.Colors.RED_700
             else:
-                background.bgcolor = ft.Colors.SURFACE_CONTAINER_LOW
-
+                background.bgcolor = palette()["surface_low"]
             page.update()
 
         def on_pan_end(e: ft.DragEndEvent):
             nonlocal drag_x
             triggered_right = drag_x >= threshold
             triggered_left = drag_x <= -threshold
-
             drag_x = 0.0
             foreground.offset = ft.Offset(0, 0)
-            background.bgcolor = ft.Colors.SURFACE_CONTAINER_LOW
+            background.bgcolor = palette()["surface_low"]
             page.update()
-
             if triggered_right:
                 pin_city_to_top(city)
             elif triggered_left:
@@ -1286,8 +1437,7 @@ def main(page: ft.Page):
         if cache_key in prefetch_cache:
             return
         try:
-            summary = get_current_summary_fast(item["lat"], item["lon"], unit)
-            prefetch_cache[cache_key] = summary
+            prefetch_cache[cache_key] = get_current_summary_fast(item["lat"], item["lon"], unit)
         except Exception:
             pass
 
@@ -1353,7 +1503,106 @@ def main(page: ft.Page):
         ensure_clock_ticker()
         page.update()
 
+    def add_detected_location_city(lat: float, lon: float):
+        nonlocal cities
+        l = lang()
+        name, country = _reverse_geocode_city(lat, lon, l)
+        is_coastal = detect_coastal(lat, lon)
+        cities = [c for c in cities if not c.get("is_current_location")]
+        new_city = {
+            "name": name,
+            "country": country,
+            "lat": round(float(lat), 4),
+            "lon": round(float(lon), 4),
+            "coastal": is_coastal,
+            "pinned": False,
+            "is_current_location": True,
+        }
+        cities.append(new_city)
+        save_cities(cities)
+        render_cities()
+        show_toast(tr(l, "loc_added", city=name))
+
+    def request_browser_geolocation():
+        l = lang()
+        show_toast(tr(l, "loc_detecting"))
+        js_code = """
+        (() => {
+            return new Promise((resolve) => {
+                if (!navigator.geolocation) {
+                    resolve(JSON.stringify({error: 'unavailable'}));
+                    return;
+                }
+                navigator.geolocation.getCurrentPosition(
+                    (pos) => resolve(JSON.stringify({lat: pos.coords.latitude, lon: pos.coords.longitude})),
+                    (err) => resolve(JSON.stringify({error: err.message || 'denied'})),
+                    {enableHighAccuracy: false, timeout: 10000, maximumAge: 60000}
+                );
+            });
+        })();
+        """
+
+        def _handle_result(raw):
+            try:
+                payload = json.loads(raw) if isinstance(raw, str) else (raw or {})
+            except Exception:
+                payload = {}
+            if "lat" in payload and "lon" in payload:
+                threading.Thread(
+                    target=add_detected_location_city,
+                    args=(float(payload["lat"]), float(payload["lon"])),
+                    daemon=True,
+                ).start()
+            elif payload.get("error") == "unavailable":
+                show_toast(tr(lang(), "loc_unavailable"))
+            else:
+                show_toast(tr(lang(), "loc_denied"))
+
+        try:
+            if hasattr(page, "run_javascript"):
+                res = page.run_javascript(js_code)
+                if asyncio.iscoroutine(res):
+                    async def _await_js():
+                        val = await res
+                        _handle_result(val)
+                    page.run_task(_await_js)
+                else:
+                    _handle_result(res)
+            else:
+                show_toast(tr(l, "loc_unavailable"))
+        except Exception:
+            show_toast(tr(l, "loc_denied"))
+
+    def open_location_consent_dialog(e=None):
+        sync_theme_from_device_and_apply(force_redraw=False)
+        l = lang()
+        pal = palette()
+        consent_dialog = ft.AlertDialog(
+            bgcolor=pal["bg"],
+            title=ft.Text(tr(l, "loc_consent_title"), color=pal["text"]),
+            content=ft.Text(tr(l, "loc_consent_desc"), color=pal["text"]),
+            actions=[
+                ft.TextButton(
+                    content=tr(l, "loc_deny_btn"),
+                    on_click=lambda ev: (setattr(consent_dialog, "open", False), page.update()),
+                ),
+                ft.Button(
+                    tr(l, "loc_allow_btn"),
+                    icon=ft.Icons.MY_LOCATION,
+                    on_click=lambda ev: (
+                        setattr(consent_dialog, "open", False),
+                        page.update(),
+                        request_browser_geolocation(),
+                    ),
+                ),
+            ],
+        )
+        page.overlay.append(consent_dialog)
+        consent_dialog.open = True
+        page.update()
+
     def refresh_cities_now(e=None):
+        sync_theme_from_device_and_apply(force_redraw=False)
         if state["refreshing"]:
             return
         state["refreshing"] = True
@@ -1379,6 +1628,8 @@ def main(page: ft.Page):
         threading.Thread(target=worker, daemon=True).start()
 
     def open_share_dialog(city, temp_str: str, feels_str: str, l: str):
+        sync_theme_from_device_and_apply(force_redraw=False)
+        pal = palette()
         base_url = (getattr(page, "url", None) or "https://clima-mundial.onrender.com").split("#", 1)[0]
         share_url = f"{base_url}?city={urllib.parse.quote(city['name'])}"
         subject = tr(l, "share_subject", city=city["name"], temp=temp_str)
@@ -1391,32 +1642,33 @@ def main(page: ft.Page):
         )
 
         share_dialog = ft.AlertDialog(
-            title=ft.Text(tr(l, "share_title", city=city["name"])),
+            bgcolor=pal["bg"],
+            title=ft.Text(tr(l, "share_title", city=city["name"]), color=pal["text"]),
             content=ft.Column(
                 tight=True,
                 spacing=6,
                 controls=[
                     ft.ListTile(
-                        leading=ft.Icon(ft.Icons.LINK),
-                        title=ft.Text(tr(l, "share_copy_link")),
-                        subtitle=ft.Text(share_url, size=11, overflow=ft.TextOverflow.ELLIPSIS),
+                        leading=ft.Icon(ft.Icons.LINK, color=pal["text"]),
+                        title=ft.Text(tr(l, "share_copy_link"), color=pal["text"]),
+                        subtitle=ft.Text(share_url, size=11, color=pal["muted"], overflow=ft.TextOverflow.ELLIPSIS),
                         on_click=lambda e: (
                             setattr(share_dialog, "open", False),
                             copy_to_clipboard(share_url, tr(l, "share_copied_link")),
                         ),
                     ),
                     ft.ListTile(
-                        leading=ft.Icon(ft.Icons.CONTENT_COPY),
-                        title=ft.Text(tr(l, "share_copy_summary")),
-                        subtitle=ft.Text(body, size=11, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
+                        leading=ft.Icon(ft.Icons.CONTENT_COPY, color=pal["text"]),
+                        title=ft.Text(tr(l, "share_copy_summary"), color=pal["text"]),
+                        subtitle=ft.Text(body, size=11, color=pal["muted"], max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
                         on_click=lambda e: (
                             setattr(share_dialog, "open", False),
                             copy_to_clipboard(body, tr(l, "share_copied_summary")),
                         ),
                     ),
                     ft.ListTile(
-                        leading=ft.Icon(ft.Icons.EMAIL_OUTLINED),
-                        title=ft.Text(tr(l, "share_email")),
+                        leading=ft.Icon(ft.Icons.EMAIL_OUTLINED, color=pal["text"]),
+                        title=ft.Text(tr(l, "share_email"), color=pal["text"]),
                         on_click=lambda e: (
                             setattr(share_dialog, "open", False),
                             page.update(),
@@ -1424,8 +1676,8 @@ def main(page: ft.Page):
                         ),
                     ),
                     ft.ListTile(
-                        leading=ft.Icon(ft.Icons.CHAT_BUBBLE_OUTLINE),
-                        title=ft.Text(tr(l, "share_whatsapp")),
+                        leading=ft.Icon(ft.Icons.CHAT_BUBBLE_OUTLINE, color=pal["text"]),
+                        title=ft.Text(tr(l, "share_whatsapp"), color=pal["text"]),
                         on_click=lambda e: (
                             setattr(share_dialog, "open", False),
                             page.update(),
@@ -1433,8 +1685,8 @@ def main(page: ft.Page):
                         ),
                     ),
                     ft.ListTile(
-                        leading=ft.Icon(ft.Icons.SEND_OUTLINED),
-                        title=ft.Text(tr(l, "share_telegram")),
+                        leading=ft.Icon(ft.Icons.SEND_OUTLINED, color=pal["text"]),
+                        title=ft.Text(tr(l, "share_telegram"), color=pal["text"]),
                         on_click=lambda e: (
                             setattr(share_dialog, "open", False),
                             page.update(),
@@ -1455,13 +1707,12 @@ def main(page: ft.Page):
         page.update()
 
     def build_moon_only_panel(cursor: datetime, panel_height: float = 310) -> ft.Container:
-        """Painel central com SOMENTE a animação da lua nas mesmas proporções do calendário."""
+        pal = palette()
         sel_emoji, _ = _compute_moon_phase(cursor)
         illum_pct = _compute_moon_illumination_pct(cursor)
         glow_color = ft.Colors.with_opacity(
             0.22, ft.Colors.AMBER_200 if illum_pct >= 50 else ft.Colors.INDIGO_200
         )
-
         moon_anim = ft.Container(
             width=128,
             height=128,
@@ -1474,60 +1725,41 @@ def main(page: ft.Page):
             animate_opacity=ft.Animation(240, ft.AnimationCurve.EASE_OUT),
             content=ft.Text(sel_emoji, size=82),
         )
-
         return ft.Container(
             width=268,
             height=panel_height,
             padding=ft.Padding.only(left=10, right=10, top=12, bottom=12),
             border_radius=10,
-            bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
+            bgcolor=pal["surface_low"],
             alignment=ft.Alignment.CENTER,
             content=moon_anim,
         )
 
     def build_moon_details_panel(
-        city,
-        cursor: datetime,
-        l: str,
-        fallback_rise: str,
-        fallback_set: str,
-        on_advance,
-        panel_height: float = 310,
+        city, cursor: datetime, l: str, fallback_rise: str, fallback_set: str, on_advance, panel_height: float = 310
     ) -> ft.Container:
-        """Painel direito com fase, iluminação e horários de nascente/poente do dia selecionado."""
+        pal = palette()
         sel_emoji, sel_key = _compute_moon_phase(cursor)
         illum_pct = _compute_moon_illumination_pct(cursor)
         sel_date_str = cursor.strftime("%d/%m/%Y")
-        rise_hm, set_hm = get_moon_times_for_date(
-            city["lat"], city["lon"], cursor, fallback_rise, fallback_set
-        )
+        rise_hm, set_hm = get_moon_times_for_date(city["lat"], city["lon"], cursor, fallback_rise, fallback_set)
 
         return ft.Container(
             width=220,
             height=panel_height,
             padding=ft.Padding.only(left=14, right=14, top=14, bottom=14),
             border_radius=10,
-            bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
+            bgcolor=pal["surface_low"],
             alignment=ft.Alignment.CENTER,
             content=ft.Column(
                 spacing=10,
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                 alignment=ft.MainAxisAlignment.CENTER,
                 controls=[
-                    ft.Text(sel_date_str, size=13, weight=ft.FontWeight.BOLD, color=ft.Colors.GREY_200),
-                    ft.Text(
-                        f"{sel_emoji} {tr(l, sel_key)}",
-                        size=15,
-                        weight=ft.FontWeight.BOLD,
-                        text_align=ft.TextAlign.CENTER,
-                    ),
-                    ft.Text(
-                        tr(l, "moon_illumination", pct=illum_pct),
-                        size=11,
-                        color=ft.Colors.GREY_400,
-                        text_align=ft.TextAlign.CENTER,
-                    ),
-                    ft.Divider(height=1, color=ft.Colors.GREY_800),
+                    ft.Text(sel_date_str, size=13, weight=ft.FontWeight.BOLD, color=pal["text"]),
+                    ft.Text(f"{sel_emoji} {tr(l, sel_key)}", size=15, weight=ft.FontWeight.BOLD, color=pal["text"], text_align=ft.TextAlign.CENTER),
+                    ft.Text(tr(l, "moon_illumination", pct=illum_pct), size=11, color=pal["muted"]),
+                    ft.Divider(height=1, color=pal["border"]),
                     ft.Row(
                         alignment=ft.MainAxisAlignment.SPACE_EVENLY,
                         controls=[
@@ -1536,8 +1768,8 @@ def main(page: ft.Page):
                                 tight=True,
                                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                                 controls=[
-                                    ft.Text(f"🌙↑ {tr(l, 'moonrise')}", size=11, color=ft.Colors.GREY_300),
-                                    ft.Text(rise_hm, size=14, weight=ft.FontWeight.W_600),
+                                    ft.Text(f"🌙↑ {tr(l, 'moonrise')}", size=11, color=pal["muted"]),
+                                    ft.Text(rise_hm, size=14, weight=ft.FontWeight.W_600, color=pal["text"]),
                                 ],
                             ),
                             ft.Column(
@@ -1545,30 +1777,19 @@ def main(page: ft.Page):
                                 tight=True,
                                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                                 controls=[
-                                    ft.Text(f"🌙↓ {tr(l, 'moonset')}", size=11, color=ft.Colors.GREY_300),
-                                    ft.Text(set_hm, size=14, weight=ft.FontWeight.W_600),
+                                    ft.Text(f"🌙↓ {tr(l, 'moonset')}", size=11, color=pal["muted"]),
+                                    ft.Text(set_hm, size=14, weight=ft.FontWeight.W_600, color=pal["text"]),
                                 ],
                             ),
                         ],
                     ),
-                    ft.Button(
-                        tr(l, "moon_next_phase_btn"),
-                        icon=ft.Icons.ARROW_FORWARD,
-                        on_click=on_advance,
-                    ),
+                    ft.Button(tr(l, "moon_next_phase_btn"), icon=ft.Icons.ARROW_FORWARD, on_click=on_advance),
                 ],
             ),
         )
 
-    def build_moon_calendar_panel(
-        city,
-        l: str,
-        fallback_rise: str,
-        fallback_set: str,
-        on_advance,
-        on_select_day,
-    ) -> ft.Container:
-        """Calendário à esquerda, animação (somente a lua) no meio e horários à direita."""
+    def build_moon_calendar_panel(city, l: str, fallback_rise: str, fallback_set: str, on_advance, on_select_day) -> ft.Container:
+        pal = palette()
         cursor = state["moon_cursor_utc"]
         year, month = cursor.year, cursor.month
         cal = calendar.Calendar(firstweekday=6)
@@ -1582,7 +1803,7 @@ def main(page: ft.Page):
                 ft.Container(
                     width=32,
                     alignment=ft.Alignment.CENTER,
-                    content=ft.Text(wd, size=11, weight=ft.FontWeight.BOLD, color=ft.Colors.GREY_400),
+                    content=ft.Text(wd, size=11, weight=ft.FontWeight.BOLD, color=pal["muted"]),
                 )
                 for wd in weekdays
             ],
@@ -1604,7 +1825,7 @@ def main(page: ft.Page):
                             height=36,
                             border_radius=8,
                             ink=True,
-                            bgcolor=ft.Colors.INDIGO_700 if is_selected else ft.Colors.SURFACE_CONTAINER_HIGHEST,
+                            bgcolor=ft.Colors.INDIGO_700 if is_selected else pal["surface_high"],
                             alignment=ft.Alignment.CENTER,
                             on_click=lambda e, dt=day_dt: on_select_day(dt),
                             content=ft.Column(
@@ -1612,23 +1833,13 @@ def main(page: ft.Page):
                                 tight=True,
                                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                                 controls=[
-                                    ft.Text(
-                                        str(day_num),
-                                        size=10,
-                                        color=ft.Colors.WHITE if is_selected else ft.Colors.GREY_300,
-                                    ),
+                                    ft.Text(str(day_num), size=10, color=ft.Colors.WHITE if is_selected else pal["text"]),
                                     ft.Text(d_emoji, size=12),
                                 ],
                             ),
                         )
                     )
-            week_rows.append(
-                ft.Row(
-                    alignment=ft.MainAxisAlignment.CENTER,
-                    spacing=4,
-                    controls=day_cells,
-                )
-            )
+            week_rows.append(ft.Row(alignment=ft.MainAxisAlignment.CENTER, spacing=4, controls=day_cells))
 
         panel_height = float(max(300, 88 + len(week_rows) * 40))
 
@@ -1637,22 +1848,13 @@ def main(page: ft.Page):
             height=panel_height,
             padding=ft.Padding.only(left=10, right=10, top=12, bottom=12),
             border_radius=10,
-            bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
+            bgcolor=pal["surface_low"],
             content=ft.Column(
                 spacing=4,
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                 controls=[
-                    ft.Text(
-                        f"{tr(l, 'moon_cal_title')} — {month:02d}/{year}",
-                        size=13,
-                        weight=ft.FontWeight.BOLD,
-                    ),
-                    ft.Text(
-                        tr(l, "moon_cal_hint"),
-                        size=10,
-                        color=ft.Colors.GREY_400,
-                        text_align=ft.TextAlign.CENTER,
-                    ),
+                    ft.Text(f"{tr(l, 'moon_cal_title')} — {month:02d}/{year}", size=13, weight=ft.FontWeight.BOLD, color=pal["text"]),
+                    ft.Text(tr(l, "moon_cal_hint"), size=10, color=pal["muted"], text_align=ft.TextAlign.CENTER),
                     header_row,
                     *week_rows,
                 ],
@@ -1660,9 +1862,7 @@ def main(page: ft.Page):
         )
 
         center_moon_only = build_moon_only_panel(cursor, panel_height=panel_height)
-        right_details = build_moon_details_panel(
-            city, cursor, l, fallback_rise, fallback_set, on_advance, panel_height=panel_height
-        )
+        right_details = build_moon_details_panel(city, cursor, l, fallback_rise, fallback_set, on_advance, panel_height=panel_height)
 
         return ft.Container(
             margin=ft.Margin.only(top=10),
@@ -1670,21 +1870,17 @@ def main(page: ft.Page):
                 spacing=12,
                 vertical_alignment=ft.CrossAxisAlignment.START,
                 scroll=ft.ScrollMode.AUTO,
-                controls=[
-                    calendar_left,
-                    center_moon_only,
-                    right_details,
-                ],
+                controls=[calendar_left, center_moon_only, right_details],
             ),
         )
 
     def build_hourly_strip(city, day_str: str, unit: str, unit_sym: str, l: str) -> ft.Container:
-        """Faixa horária com setas em blur nas laterais e transição suave sem subir a página."""
+        pal = palette()
         hourly_entries = get_hourly_forecast_for_day(city["lat"], city["lon"], day_str, unit)
         if not hourly_entries:
             return ft.Container(
                 margin=ft.Margin.only(top=6),
-                content=ft.Text(tr(l, "hourly_unavailable"), size=12, color=ft.Colors.GREY_400),
+                content=ft.Text(tr(l, "hourly_unavailable"), size=12, color=pal["muted"]),
             )
 
         page_size = 8
@@ -1709,16 +1905,16 @@ def main(page: ft.Page):
                         expand=True,
                         padding=ft.Padding.only(left=4, right=4, top=8, bottom=8),
                         border_radius=8,
-                        bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
+                        bgcolor=pal["surface_low"],
                         content=ft.Column(
                             spacing=3,
                             tight=True,
                             horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                             controls=[
-                                ft.Text(entry["time"], size=11, weight=ft.FontWeight.W_600),
+                                ft.Text(entry["time"], size=11, weight=ft.FontWeight.W_600, color=pal["text"]),
                                 ft.Text(h_icon, size=18),
-                                ft.Text(h_temp, size=13, weight=ft.FontWeight.BOLD),
-                                ft.Text(f"💧 {h_precip:.1f}", size=10, color=ft.Colors.CYAN_200),
+                                ft.Text(h_temp, size=13, weight=ft.FontWeight.BOLD, color=pal["text"]),
+                                ft.Text(f"💧 {h_precip:.1f}", size=10, color=ft.Colors.CYAN_700 if state["is_day"] else ft.Colors.CYAN_200),
                             ],
                         ),
                     )
@@ -1733,20 +1929,11 @@ def main(page: ft.Page):
             content=ft.Row(spacing=6, controls=make_hour_cards(offset)),
         )
 
-        prev_btn = ft.IconButton(
-            icon=ft.Icons.CHEVRON_LEFT,
-            tooltip=tr(l, "prev_hours_tooltip"),
-            disabled=offset <= 0,
-            icon_color=ft.Colors.WHITE,
-        )
-        next_btn = ft.IconButton(
-            icon=ft.Icons.CHEVRON_RIGHT,
-            tooltip=tr(l, "next_hours_tooltip"),
-            disabled=offset >= max_offset,
-            icon_color=ft.Colors.WHITE,
-        )
+        prev_btn = ft.IconButton(icon=ft.Icons.CHEVRON_LEFT, tooltip=tr(l, "prev_hours_tooltip"), disabled=offset <= 0, icon_color=ft.Colors.WHITE)
+        next_btn = ft.IconButton(icon=ft.Icons.CHEVRON_RIGHT, tooltip=tr(l, "next_hours_tooltip"), disabled=offset >= max_offset, icon_color=ft.Colors.WHITE)
 
         def shift_window(delta: int):
+            sync_theme_from_device_and_apply(force_redraw=False)
             cur_off = int(state["hourly_offsets"].get(day_str, 0))
             new_off = max(0, min(max_offset, cur_off + delta))
             if new_off == cur_off:
@@ -1775,10 +1962,7 @@ def main(page: ft.Page):
         next_btn.on_click = lambda e: shift_window(step)
 
         left_blur = ft.Container(
-            left=0,
-            top=0,
-            bottom=0,
-            width=42,
+            left=0, top=0, bottom=0, width=42,
             border_radius=ft.BorderRadius.only(top_left=8, bottom_left=8),
             blur=ft.Blur(8, 8, ft.BlurTileMode.CLAMP),
             bgcolor=ft.Colors.with_opacity(0.65, ft.Colors.BLACK),
@@ -1786,10 +1970,7 @@ def main(page: ft.Page):
             content=prev_btn,
         )
         right_blur = ft.Container(
-            right=0,
-            top=0,
-            bottom=0,
-            width=42,
+            right=0, top=0, bottom=0, width=42,
             border_radius=ft.BorderRadius.only(top_right=8, bottom_right=8),
             blur=ft.Blur(8, 8, ft.BlurTileMode.CLAMP),
             bgcolor=ft.Colors.with_opacity(0.65, ft.Colors.BLACK),
@@ -1801,17 +1982,13 @@ def main(page: ft.Page):
             margin=ft.Margin.only(top=6),
             clip_behavior=ft.ClipBehavior.HARD_EDGE,
             border_radius=8,
-            content=ft.Stack(
-                controls=[
-                    sliding_track,
-                    left_blur,
-                    right_blur,
-                ]
-            ),
+            content=ft.Stack(controls=[sliding_track, left_blur, right_blur]),
         )
 
     def render_details_view(city, replace_top: bool = False):
         l = lang()
+        pal = palette()
+        is_day = state["is_day"]
         unit = state["unit"]
         vis_unit = state["visibility_unit"]
         unit_sym = "°F" if unit == "fahrenheit" else "°C"
@@ -1830,25 +2007,30 @@ def main(page: ft.Page):
 
         extras = get_weather_extras(city["lat"], city["lon"], is_coastal)
 
-        alerts_items = build_weather_alerts(city, cur_c, extras, l)
+        alerts_items = build_weather_alerts(city, cur_c, extras, l, is_day=is_day)
         alerts_card = ft.Container(
             padding=ft.Padding.only(left=12, right=12, top=10, bottom=10),
             border_radius=10,
-            bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
+            bgcolor=pal["surface_low"],
             content=ft.Column(
                 spacing=6,
                 controls=[
-                    ft.Text(f"⚠️ {tr(l, 'alerts_title')}", size=14, weight=ft.FontWeight.BOLD),
+                    ft.Text(f"⚠️ {tr(l, 'alerts_title')}", size=14, weight=ft.FontWeight.BOLD, color=pal["text"]),
                     *[
                         ft.Container(
                             padding=ft.Padding.only(left=10, right=10, top=6, bottom=6),
                             border_radius=8,
                             bgcolor=bg,
-                            content=ft.Text(msg, size=13, weight=ft.FontWeight.W_500),
+                            content=ft.Text(
+                                msg,
+                                size=13,
+                                weight=ft.FontWeight.W_500,
+                                color=pal["text"] if bg in (ft.Colors.GREY_200, ft.Colors.SURFACE_CONTAINER_HIGHEST) else ft.Colors.WHITE,
+                            ),
                         )
                         for msg, bg in alerts_items
                     ],
-                    ft.Text(tr(l, "alert_disclaimer"), size=11, color=ft.Colors.GREY_400, italic=True),
+                    ft.Text(tr(l, "alert_disclaimer"), size=11, color=pal["muted"], italic=True),
                 ],
             ),
         )
@@ -1857,41 +2039,25 @@ def main(page: ft.Page):
         sun_card = ft.Container(
             padding=ft.Padding.only(left=12, right=12, top=10, bottom=10),
             border_radius=10,
-            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+            bgcolor=pal["surface_high"],
             content=ft.Row(
                 alignment=ft.MainAxisAlignment.SPACE_AROUND,
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 controls=[
-                    ft.Row(
-                        spacing=8,
-                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                        controls=[
-                            build_sun_badge("rise"),
-                            ft.Column(
-                                spacing=1,
-                                tight=True,
-                                controls=[
-                                    ft.Text(tr(l, "sunrise"), size=12, color=ft.Colors.GREY_300),
-                                    ft.Text(sunrise_hm, size=15, weight=ft.FontWeight.W_600),
-                                ],
-                            ),
-                        ],
-                    ),
-                    ft.Row(
-                        spacing=8,
-                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                        controls=[
-                            build_sun_badge("set"),
-                            ft.Column(
-                                spacing=1,
-                                tight=True,
-                                controls=[
-                                    ft.Text(tr(l, "sunset"), size=12, color=ft.Colors.GREY_300),
-                                    ft.Text(sunset_hm, size=15, weight=ft.FontWeight.W_600),
-                                ],
-                            ),
-                        ],
-                    ),
+                    ft.Row(spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
+                        build_sun_badge("rise", is_day=is_day),
+                        ft.Column(spacing=1, tight=True, controls=[
+                            ft.Text(tr(l, "sunrise"), size=12, color=pal["muted"]),
+                            ft.Text(sunrise_hm, size=15, weight=ft.FontWeight.W_600, color=pal["text"]),
+                        ]),
+                    ]),
+                    ft.Row(spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
+                        build_sun_badge("set", is_day=is_day),
+                        ft.Column(spacing=1, tight=True, controls=[
+                            ft.Text(tr(l, "sunset"), size=12, color=pal["muted"]),
+                            ft.Text(sunset_hm, size=15, weight=ft.FontWeight.W_600, color=pal["text"]),
+                        ]),
+                    ]),
                 ],
             ),
         )
@@ -1900,14 +2066,55 @@ def main(page: ft.Page):
         is_moon_open = bool(state["moon_calendar_open"])
         moon_expand_btn = ft.IconButton(
             icon=ft.Icons.EXPAND_LESS if is_moon_open else ft.Icons.EXPAND_MORE,
+            icon_color=pal["text"],
             tooltip=tr(l, "moon_collapse_tooltip" if is_moon_open else "moon_expand_tooltip"),
         )
         moon_calendar_slot = ft.Container()
 
+        fallback_rise = extras.get("moonrise", "--:--")
+        fallback_set = extras.get("moonset", "--:--")
+
+        def advance_moon_phase(e=None):
+            sync_theme_from_device_and_apply(force_redraw=False)
+            state["moon_cursor_utc"] = _find_next_phase_date(state["moon_cursor_utc"])
+            moon_calendar_slot.content = build_moon_calendar_panel(
+                city, lang(), fallback_rise, fallback_set, advance_moon_phase, select_moon_day
+            )
+            moon_calendar_slot.update()
+
+        def select_moon_day(dt: datetime):
+            sync_theme_from_device_and_apply(force_redraw=False)
+            state["moon_cursor_utc"] = dt
+            moon_calendar_slot.content = build_moon_calendar_panel(
+                city, lang(), fallback_rise, fallback_set, advance_moon_phase, select_moon_day
+            )
+            moon_calendar_slot.update()
+
+        def toggle_moon_calendar(e):
+            sync_theme_from_device_and_apply(force_redraw=False)
+            state["moon_calendar_open"] = not state["moon_calendar_open"]
+            opened = state["moon_calendar_open"]
+            cur_l = lang()
+            moon_expand_btn.icon = ft.Icons.EXPAND_LESS if opened else ft.Icons.EXPAND_MORE
+            moon_expand_btn.tooltip = tr(cur_l, "moon_collapse_tooltip" if opened else "moon_expand_tooltip")
+            moon_calendar_slot.content = (
+                build_moon_calendar_panel(city, cur_l, fallback_rise, fallback_set, advance_moon_phase, select_moon_day)
+                if opened
+                else None
+            )
+            moon_expand_btn.update()
+            moon_calendar_slot.update()
+
+        moon_expand_btn.on_click = toggle_moon_calendar
+        if is_moon_open:
+            moon_calendar_slot.content = build_moon_calendar_panel(
+                city, l, fallback_rise, fallback_set, advance_moon_phase, select_moon_day
+            )
+
         moon_card = ft.Container(
             padding=ft.Padding.only(left=12, right=12, top=10, bottom=10),
             border_radius=10,
-            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+            bgcolor=pal["surface_high"],
             content=ft.Column(
                 spacing=0,
                 controls=[
@@ -1915,88 +2122,30 @@ def main(page: ft.Page):
                         alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                         controls=[
-                            ft.Row(
-                                spacing=10,
-                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                                controls=[
-                                    ft.Text(moon_emoji, size=30),
-                                    ft.Column(
-                                        spacing=1,
-                                        tight=True,
-                                        controls=[
-                                            ft.Text(tr(l, "moon_title"), size=12, color=ft.Colors.GREY_300),
-                                            ft.Text(tr(l, moon_key), size=15, weight=ft.FontWeight.W_600),
-                                        ],
-                                    ),
-                                ],
-                            ),
-                            ft.Row(
-                                spacing=10,
-                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                                controls=[
-                                    ft.Column(
-                                        spacing=1,
-                                        tight=True,
-                                        horizontal_alignment=ft.CrossAxisAlignment.END,
-                                        controls=[
-                                            ft.Text(f"🌙↑ {tr(l, 'moonrise')}", size=11, color=ft.Colors.GREY_300),
-                                            ft.Text(extras.get("moonrise", "--:--"), size=14, weight=ft.FontWeight.W_600),
-                                        ],
-                                    ),
-                                    ft.Column(
-                                        spacing=1,
-                                        tight=True,
-                                        horizontal_alignment=ft.CrossAxisAlignment.END,
-                                        controls=[
-                                            ft.Text(f"🌙↓ {tr(l, 'moonset')}", size=11, color=ft.Colors.GREY_300),
-                                            ft.Text(extras.get("moonset", "--:--"), size=14, weight=ft.FontWeight.W_600),
-                                        ],
-                                    ),
-                                    moon_expand_btn,
-                                ],
-                            ),
+                            ft.Row(spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
+                                ft.Text(moon_emoji, size=30),
+                                ft.Column(spacing=1, tight=True, controls=[
+                                    ft.Text(tr(l, "moon_title"), size=12, color=pal["muted"]),
+                                    ft.Text(tr(l, moon_key), size=15, weight=ft.FontWeight.W_600, color=pal["text"]),
+                                ]),
+                            ]),
+                            ft.Row(spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
+                                ft.Column(spacing=1, tight=True, horizontal_alignment=ft.CrossAxisAlignment.END, controls=[
+                                    ft.Text(f"🌙↑ {tr(l, 'moonrise')}", size=11, color=pal["muted"]),
+                                    ft.Text(fallback_rise, size=14, weight=ft.FontWeight.W_600, color=pal["text"]),
+                                ]),
+                                ft.Column(spacing=1, tight=True, horizontal_alignment=ft.CrossAxisAlignment.END, controls=[
+                                    ft.Text(f"🌙↓ {tr(l, 'moonset')}", size=11, color=pal["muted"]),
+                                    ft.Text(fallback_set, size=14, weight=ft.FontWeight.W_600, color=pal["text"]),
+                                ]),
+                                moon_expand_btn,
+                            ]),
                         ],
                     ),
                     moon_calendar_slot,
                 ],
             ),
         )
-
-        fb_rise = extras.get("moonrise", "--:--")
-        fb_set = extras.get("moonset", "--:--")
-
-        def advance_moon_phase(e):
-            state["moon_cursor_utc"] = _find_next_phase_date(state["moon_cursor_utc"])
-            moon_calendar_slot.content = build_moon_calendar_panel(
-                city, l, fb_rise, fb_set, advance_moon_phase, select_moon_day
-            )
-            moon_calendar_slot.update()
-
-        def select_moon_day(day_dt: datetime):
-            state["moon_cursor_utc"] = day_dt
-            moon_calendar_slot.content = build_moon_calendar_panel(
-                city, l, fb_rise, fb_set, advance_moon_phase, select_moon_day
-            )
-            moon_calendar_slot.update()
-
-        if is_moon_open:
-            moon_calendar_slot.content = build_moon_calendar_panel(
-                city, l, fb_rise, fb_set, advance_moon_phase, select_moon_day
-            )
-
-        def toggle_moon_calendar(e):
-            state["moon_calendar_open"] = not state["moon_calendar_open"]
-            now_open = bool(state["moon_calendar_open"])
-            moon_expand_btn.icon = ft.Icons.EXPAND_LESS if now_open else ft.Icons.EXPAND_MORE
-            moon_expand_btn.tooltip = tr(l, "moon_collapse_tooltip" if now_open else "moon_expand_tooltip")
-            moon_calendar_slot.content = (
-                build_moon_calendar_panel(city, l, fb_rise, fb_set, advance_moon_phase, select_moon_day)
-                if now_open
-                else None
-            )
-            moon_card.update()
-
-        moon_expand_btn.on_click = toggle_moon_calendar
 
         wind_dir_from = extras.get("wind_dir_from")
         if wind_dir_from is not None:
@@ -2008,17 +2157,13 @@ def main(page: ft.Page):
                 controls=[
                     ft.Container(
                         rotate=math.radians(wind_to_deg),
-                        content=ft.Icon(ft.Icons.NAVIGATION, size=18, color=ft.Colors.CYAN_300),
+                        content=ft.Icon(ft.Icons.NAVIGATION, size=18, color=ft.Colors.CYAN_700 if is_day else ft.Colors.CYAN_300),
                     ),
-                    ft.Text(
-                        tr(l, "wind_blowing_to", dir_label=wind_to_label, deg=round(wind_to_deg)),
-                        size=14,
-                        weight=ft.FontWeight.W_500,
-                    ),
+                    ft.Text(tr(l, "wind_blowing_to", dir_label=wind_to_label, deg=round(wind_to_deg)), size=14, weight=ft.FontWeight.W_500, color=pal["text"]),
                 ],
             )
         else:
-            wind_dir_row = ft.Text(tr(l, "wind_na"), size=14)
+            wind_dir_row = ft.Text(tr(l, "wind_na"), size=14, color=pal["text"])
 
         vis_m = extras.get("visibility_m")
         if vis_m is not None:
@@ -2035,18 +2180,19 @@ def main(page: ft.Page):
             toggle_vis_label = tr(l, "visibility_to_mi")
 
         def toggle_visibility_unit(e):
+            sync_theme_from_device_and_apply(force_redraw=False)
             state["visibility_unit"] = "mi" if state["visibility_unit"] == "km" else "km"
             render_details_view(city, replace_top=True)
 
         visibility_card = ft.Container(
             padding=ft.Padding.only(left=12, right=8, top=6, bottom=6),
             border_radius=10,
-            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+            bgcolor=pal["surface_high"],
             content=ft.Row(
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 controls=[
-                    ft.Text(vis_text, size=14, weight=ft.FontWeight.W_500),
+                    ft.Text(vis_text, size=14, weight=ft.FontWeight.W_500, color=pal["text"]),
                     ft.TextButton(content=toggle_vis_label, on_click=toggle_visibility_unit),
                 ],
             ),
@@ -2055,17 +2201,11 @@ def main(page: ft.Page):
         uv_card = ft.Container(
             padding=ft.Padding.only(left=12, right=12, top=10, bottom=10),
             border_radius=10,
-            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
-            content=ft.Text(f"☀️ {_uv_label(extras.get('uv_max'), l)}", size=14, weight=ft.FontWeight.W_600),
+            bgcolor=pal["surface_high"],
+            content=ft.Text(f"☀️ {_uv_label(extras.get('uv_max'), l)}", size=14, weight=ft.FontWeight.W_600, color=pal["text"]),
         )
 
-        icon_str = get_weather_icon(
-            cur.get("weather_code", 0),
-            cur.get("is_day", 1),
-            temp=cur["temperature_2m"],
-            unit=unit,
-        )
-
+        icon_str = get_weather_icon(cur.get("weather_code", 0), cur.get("is_day", 1), temp=cur["temperature_2m"], unit=unit)
         quote = get_funny_quote(
             temp_c=cur_c["temperature_2m"],
             rain_mm=cur_c.get("precipitation", 0),
@@ -2079,22 +2219,18 @@ def main(page: ft.Page):
 
         co2_text = f"🫧 {tr(l, 'co2', val=round(co2_ppm))}" if co2_ppm is not None else f"🫧 {tr(l, 'co2_na')}"
         if aqi_val is not None:
-            aqi_label = aqi_status_label(aqi_val, l)
-            aqi_text = f"🍃 {tr(l, 'air_quality', aqi=round(aqi_val), label=aqi_label)}"
+            aqi_text = f"🍃 {tr(l, 'air_quality', aqi=round(aqi_val), label=aqi_status_label(aqi_val, l))}"
         else:
             aqi_text = f"🍃 {tr(l, 'air_quality_na')}"
 
         air_card = ft.Container(
             padding=ft.Padding.only(left=12, right=12, top=10, bottom=10),
             border_radius=10,
-            bgcolor=ft.Colors.GREY_300,
-            content=ft.Column(
-                spacing=4,
-                controls=[
-                    ft.Text(co2_text, size=14, weight=ft.FontWeight.W_600, color=ft.Colors.GREY_900),
-                    ft.Text(aqi_text, size=14, weight=ft.FontWeight.W_600, color=ft.Colors.GREY_900),
-                ],
-            ),
+            bgcolor=ft.Colors.GREY_200 if is_day else ft.Colors.GREY_300,
+            content=ft.Column(spacing=4, controls=[
+                ft.Text(co2_text, size=14, weight=ft.FontWeight.W_600, color=ft.Colors.GREY_900),
+                ft.Text(aqi_text, size=14, weight=ft.FontWeight.W_600, color=ft.Colors.GREY_900),
+            ]),
         )
 
         marine_controls = []
@@ -2102,48 +2238,25 @@ def main(page: ft.Page):
             marine = get_marine_tide(city["lat"], city["lon"])
             if marine:
                 surf_status = get_surf_condition(marine)
-                period_txt = (
-                    tr(l, "wave_period", period=marine["wave_period"])
-                    if marine.get("wave_period")
-                    else ""
-                )
-                dir_txt = (
-                    tr(l, "wave_dir", deg=round(marine["wave_direction"]))
-                    if marine.get("wave_direction") is not None
-                    else ""
-                )
+                period_txt = tr(l, "wave_period", period=marine["wave_period"]) if marine.get("wave_period") else ""
+                dir_txt = tr(l, "wave_dir", deg=round(marine["wave_direction"])) if marine.get("wave_direction") is not None else ""
                 marine_controls.append(
                     ft.Container(
                         padding=ft.Padding.only(left=12, right=12, top=10, bottom=10),
                         border_radius=10,
-                        bgcolor=ft.Colors.CYAN_900,
-                        content=ft.Column(
-                            spacing=4,
-                            controls=[
-                                ft.Row(
-                                    spacing=10,
-                                    controls=[
-                                        ft.Text("🌊", size=22),
-                                        ft.Text(
-                                            tr(
-                                                l,
-                                                "waves",
-                                                height=marine["wave_height"],
-                                                period=period_txt,
-                                                direction=dir_txt,
-                                            ),
-                                            size=14,
-                                            weight=ft.FontWeight.W_600,
-                                        ),
-                                    ],
-                                ),
-                                ft.Text(f"🏄 {tr(l, 'surf_condition', status=surf_status)}", size=13),
-                            ],
-                        ),
+                        bgcolor=ft.Colors.CYAN_700 if is_day else ft.Colors.CYAN_900,
+                        content=ft.Column(spacing=4, controls=[
+                            ft.Row(spacing=10, controls=[
+                                ft.Text("🌊", size=22),
+                                ft.Text(tr(l, "waves", height=marine["wave_height"], period=period_txt, direction=dir_txt), size=14, weight=ft.FontWeight.W_600, color=ft.Colors.WHITE),
+                            ]),
+                            ft.Text(f"🏄 {tr(l, 'surf_condition', status=surf_status)}", size=13, color=ft.Colors.WHITE),
+                        ]),
                     )
                 )
 
         def toggle_unit(e):
+            sync_theme_from_device_and_apply(force_redraw=False)
             state["unit"] = "fahrenheit" if state["unit"] == "celsius" else "celsius"
             render_details_view(city, replace_top=True)
 
@@ -2156,53 +2269,36 @@ def main(page: ft.Page):
             day_icon = get_weather_icon(day_code, is_day=1, temp=day_min, unit=unit)
             is_expanded = day_str in state["expanded_days"]
 
-            hourly_slot = ft.Container(
-                content=build_hourly_strip(city, day_str, unit, unit_sym, l) if is_expanded else None
-            )
+            hourly_slot = ft.Container(content=build_hourly_strip(city, day_str, unit, unit_sym, l) if is_expanded else None)
             expand_btn = ft.IconButton(
                 icon=ft.Icons.EXPAND_LESS if is_expanded else ft.Icons.EXPAND_MORE,
+                icon_color=pal["text"],
                 tooltip=tr(l, "collapse_day_tooltip" if is_expanded else "expand_day_tooltip"),
             )
-
             day_card = ft.Container(
                 padding=ft.Padding.only(left=10, right=4, top=4, bottom=8),
                 border_radius=8,
-                bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
-                content=ft.Column(
-                    spacing=0,
-                    controls=[
-                        ft.Row(
-                            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                            controls=[
-                                ft.Text(day_str, weight=ft.FontWeight.BOLD),
-                                ft.Text(
-                                    tr(
-                                        l,
-                                        "min_max",
-                                        min=round(day_min),
-                                        unit=unit_sym,
-                                        max=round(daily["temperature_2m_max"][i]),
-                                    )
-                                ),
-                                ft.Row(
-                                    spacing=4,
-                                    tight=True,
-                                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                                    controls=[
-                                        ft.Text(f"{day_icon} {daily['precipitation_sum'][i]} mm"),
-                                        expand_btn,
-                                    ],
-                                ),
-                            ],
-                        ),
-                        hourly_slot,
-                    ],
-                ),
+                bgcolor=pal["surface_high"],
+                content=ft.Column(spacing=0, controls=[
+                    ft.Row(
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[
+                            ft.Text(day_str, weight=ft.FontWeight.BOLD, color=pal["text"]),
+                            ft.Text(tr(l, "min_max", min=round(day_min), unit=unit_sym, max=round(daily["temperature_2m_max"][i])), color=pal["text"]),
+                            ft.Row(spacing=4, tight=True, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
+                                ft.Text(f"{day_icon} {daily['precipitation_sum'][i]} mm", color=pal["text"]),
+                                expand_btn,
+                            ]),
+                        ],
+                    ),
+                    hourly_slot,
+                ]),
             )
 
-            def make_day_toggle(d_str: str, h_slot: ft.Container, btn: ft.IconButton, card: ft.Container):
+            def make_day_toggle(d_str: str, btn: ft.IconButton, slot: ft.Container, card_ref: ft.Container):
                 def _toggle(e):
+                    sync_theme_from_device_and_apply(force_redraw=False)
                     expanded = state["expanded_days"]
                     if d_str in expanded:
                         expanded.remove(d_str)
@@ -2211,31 +2307,33 @@ def main(page: ft.Page):
                         expanded.add(d_str)
                         now_exp = True
                     btn.icon = ft.Icons.EXPAND_LESS if now_exp else ft.Icons.EXPAND_MORE
-                    btn.tooltip = tr(l, "collapse_day_tooltip" if now_exp else "expand_day_tooltip")
-                    h_slot.content = (
-                        build_hourly_strip(city, d_str, unit, unit_sym, l) if now_exp else None
-                    )
-                    card.update()
-
+                    btn.tooltip = tr(lang(), "collapse_day_tooltip" if now_exp else "expand_day_tooltip")
+                    slot.content = build_hourly_strip(city, d_str, state["unit"], "°F" if state["unit"] == "fahrenheit" else "°C", lang()) if now_exp else None
+                    card_ref.update()
                 return _toggle
 
-            expand_btn.on_click = make_day_toggle(day_str, hourly_slot, expand_btn, day_card)
+            expand_btn.on_click = make_day_toggle(day_str, expand_btn, hourly_slot, day_card)
             days_column.controls.append(day_card)
 
         clock_label = get_city_clock_label(city["lat"], city["lon"])
         title_text = f"{city['name']} - {clock_label}" if clock_label else city["name"]
-        temp_str = f"{round(cur['temperature_2m'])}{unit_sym}"
-        feels_str = f"{round(cur['apparent_temperature'])}{unit_sym}"
+        temp_formatted = f"{round(cur['temperature_2m'])}{unit_sym}"
+        feels_formatted = f"{round(cur['apparent_temperature'])}{unit_sym}"
 
         view = ft.View(
             route=f"/details/{city['name']}",
+            bgcolor=pal["bg"],
             controls=[
                 ft.AppBar(
-                    title=ft.Text(title_text),
+                    bgcolor=pal["appbar_bg"],
+                    color=pal["text"],
+                    title=ft.Text(title_text, color=pal["text"]),
                     leading=ft.IconButton(
                         ft.Icons.ARROW_BACK,
+                        icon_color=pal["text"],
                         on_click=lambda e: (
-                            state.update({"selected_city": None, "moon_calendar_open": False, "expanded_days": set()}),
+                            sync_theme_from_device_and_apply(force_redraw=False),
+                            state.update({"selected_city": None, "moon_calendar_open": False, "expanded_days": set(), "hourly_offsets": {}}),
                             page.views.pop(),
                             render_cities(),
                             page.update(),
@@ -2244,8 +2342,15 @@ def main(page: ft.Page):
                     actions=[
                         ft.IconButton(
                             icon=ft.Icons.SHARE,
+                            icon_color=pal["text"],
                             tooltip=tr(l, "share_tooltip"),
-                            on_click=lambda e: open_share_dialog(city, temp_str, feels_str, l),
+                            on_click=lambda e: open_share_dialog(city, temp_formatted, feels_formatted, l),
+                        ),
+                        ft.IconButton(
+                            icon=ft.Icons.REFRESH,
+                            icon_color=pal["text"],
+                            tooltip=tr(l, "refresh_tooltip"),
+                            on_click=lambda e, c=city: refresh_single_city_details(c),
                         ),
                         ft.TextButton(
                             content=tr(l, "switch_unit", unit="°F" if unit == "celsius" else "°C"),
@@ -2258,41 +2363,27 @@ def main(page: ft.Page):
                     padding=16,
                     spacing=12,
                     controls=[
-                        ft.Row(
-                            spacing=12,
-                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                            controls=[
-                                ft.Text(icon_str, size=48),
-                                ft.Text(temp_str, size=48, weight=ft.FontWeight.BOLD),
-                            ],
-                        ),
-                        ft.Text(
-                            tr(l, "feels_like", temp=round(cur["apparent_temperature"]), unit=unit_sym),
-                            size=16,
-                        ),
+                        ft.Row(spacing=12, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
+                            ft.Text(icon_str, size=48),
+                            ft.Text(temp_formatted, size=48, weight=ft.FontWeight.BOLD, color=pal["text"]),
+                        ]),
+                        ft.Text(tr(l, "feels_like", temp=round(cur["apparent_temperature"]), unit=unit_sym), size=16, color=pal["text"]),
                         alerts_card,
-                        ft.Row(
-                            spacing=16,
-                            wrap=True,
-                            controls=[
-                                ft.Text(f"💧 {tr(l, 'rain')}: {cur['precipitation']} mm"),
-                                ft.Text(f"❄️ {tr(l, 'snow')}: {cur['snowfall']} cm"),
-                                ft.Text(f"💨 {tr(l, 'wind')}: {cur['wind_speed_10m']} {wind_sym}"),
-                            ],
-                        ),
+                        ft.Row(spacing=16, wrap=True, controls=[
+                            ft.Text(f"💧 {tr(l, 'rain')}: {cur['precipitation']} mm", color=pal["text"]),
+                            ft.Text(f"❄️ {tr(l, 'snow')}: {cur['snowfall']} cm", color=pal["text"]),
+                            ft.Text(f"💨 {tr(l, 'wind')}: {cur['wind_speed_10m']} {wind_sym}", color=pal["text"]),
+                        ]),
                         wind_dir_row,
-                        ft.Row(
-                            spacing=16,
-                            wrap=True,
-                            controls=[
-                                ft.Text(f"💦 {tr(l, 'humidity')}: {cur.get('relative_humidity_2m', '--')}%"),
-                                ft.Text(
-                                    f"🌡️ {tr(l, 'pressure')}: {round(cur['surface_pressure'])} hPa"
-                                    if cur.get("surface_pressure") is not None
-                                    else f"🌡️ {tr(l, 'pressure_na')}"
-                                ),
-                            ],
-                        ),
+                        ft.Row(spacing=16, wrap=True, controls=[
+                            ft.Text(f"💦 {tr(l, 'humidity')}: {cur.get('relative_humidity_2m', '--')}%", color=pal["text"]),
+                            ft.Text(
+                                f"🌡️ {tr(l, 'pressure')}: {round(cur['surface_pressure'])} hPa"
+                                if cur.get("surface_pressure") is not None
+                                else f"🌡️ {tr(l, 'pressure_na')}",
+                                color=pal["text"],
+                            ),
+                        ]),
                         uv_card,
                         visibility_card,
                         sun_card,
@@ -2302,11 +2393,11 @@ def main(page: ft.Page):
                         ft.Container(
                             padding=12,
                             border_radius=10,
-                            bgcolor=ft.Colors.BLUE_GREY_900,
-                            content=ft.Text(f"“{quote}”", italic=True, size=15),
+                            bgcolor=pal["quote_bg"],
+                            content=ft.Text(f"“{quote}”", italic=True, size=15, color=pal["text"]),
                         ),
-                        ft.Divider(),
-                        ft.Text(tr(l, "forecast_10d"), size=18, weight=ft.FontWeight.BOLD),
+                        ft.Divider(color=pal["border"]),
+                        ft.Text(tr(l, "forecast_10d"), size=18, weight=ft.FontWeight.BOLD, color=pal["text"]),
                         days_column,
                     ],
                 ),
@@ -2320,13 +2411,14 @@ def main(page: ft.Page):
         page.update()
 
     search_results = ft.ListView(height=240, spacing=2)
-    search_status = ft.Text(tr(lang(), "search_min_chars"), size=12, color=ft.Colors.GREY_400)
+    search_status = ft.Text(tr(lang(), "search_min_chars"), size=12, color=palette()["muted"])
     search_tiles = []
 
     def select_search_item(item, tile):
+        sync_theme_from_device_and_apply(force_redraw=False)
         selected_search_item["data"] = item
         for t in search_tiles:
-            t.bgcolor = ft.Colors.BLUE_GREY_800 if t is tile else None
+            t.bgcolor = ft.Colors.BLUE_100 if (state["is_day"] and t is tile) else (ft.Colors.BLUE_GREY_800 if t is tile else None)
         confirm_add_btn.disabled = False
         search_status.value = tr(lang(), "search_selected", display=item["display"])
         page.update()
@@ -2334,24 +2426,21 @@ def main(page: ft.Page):
 
     def render_search_results(found, query, is_partial=False):
         l = lang()
+        pal = palette()
         search_results.controls.clear()
         search_tiles.clear()
         selected_search_item["data"] = None
         confirm_add_btn.disabled = True
 
         if not found:
-            search_status.value = (
-                tr(l, "search_partial_empty")
-                if is_partial
-                else tr(l, "search_none", query=query)
-            )
+            search_status.value = tr(l, "search_partial_empty") if is_partial else tr(l, "search_none", query=query)
         else:
             suffix = tr(l, "search_partial_suffix") if is_partial else tr(l, "search_ready_suffix")
             search_status.value = tr(l, "search_count", count=len(found), suffix=suffix)
             for item in found:
                 tile = ft.ListTile(
-                    leading=ft.Icon(ft.Icons.LOCATION_ON_OUTLINED, size=20),
-                    title=ft.Text(item["display"], size=14),
+                    leading=ft.Icon(ft.Icons.LOCATION_ON_OUTLINED, size=20, color=pal["text"]),
+                    title=ft.Text(item["display"], size=14, color=pal["text"]),
                 )
                 tile.on_click = lambda ev, c=item, t=tile: select_search_item(c, t)
                 search_tiles.append(tile)
@@ -2364,27 +2453,23 @@ def main(page: ft.Page):
             if req_id == search_seq["id"]:
                 render_search_results(search_cache[cache_key], query, is_partial=False)
             return
-
         try:
             found = search_city(query)
             search_cache[cache_key] = found
-            if req_id != search_seq["id"]:
-                return
-            render_search_results(found, query, is_partial=False)
+            if req_id == search_seq["id"]:
+                render_search_results(found, query, is_partial=False)
         except Exception as err:
             if req_id == search_seq["id"]:
                 search_status.value = tr(lang(), "search_error", err=err)
                 page.update()
 
     def on_search_change(e):
+        sync_theme_from_device_and_apply(force_redraw=False)
         query = (search_input.value or "").strip()
-
         if search_timer["handle"]:
             search_timer["handle"].cancel()
-
         search_seq["id"] += 1
         current_req_id = search_seq["id"]
-
         selected_search_item["data"] = None
         confirm_add_btn.disabled = True
 
@@ -2402,23 +2487,17 @@ def main(page: ft.Page):
 
         local_matches = search_local_rmsp(query)
         render_search_results(local_matches, query, is_partial=True)
-
         timer = threading.Timer(0.15, run_global_search, args=[query, current_req_id])
         search_timer["handle"] = timer
         timer.start()
 
-    search_input = ft.TextField(
-        label=tr(lang(), "search_label"),
-        hint_text=tr(lang(), "search_hint"),
-        autofocus=True,
-        on_change=on_search_change,
-    )
+    search_input = ft.TextField(label=tr(lang(), "search_label"), hint_text=tr(lang(), "search_hint"), autofocus=True, on_change=on_search_change)
 
     def confirm_add_city(e):
+        sync_theme_from_device_and_apply(force_redraw=False)
         item = selected_search_item["data"]
         if not item:
             return
-
         is_coastal = bool(item.get("coastal", False)) or detect_coastal(item["lat"], item["lon"])
         new_city = {
             "name": item["name"],
@@ -2455,43 +2534,31 @@ def main(page: ft.Page):
         page.update()
 
     def close_dialog(e):
+        sync_theme_from_device_and_apply(force_redraw=False)
         if search_timer["handle"]:
             search_timer["handle"].cancel()
         search_seq["id"] += 1
         dialog.open = False
         page.update()
 
-    confirm_add_btn = ft.Button(
-        tr(lang(), "add_btn"),
-        icon=ft.Icons.ADD,
-        disabled=True,
-        on_click=confirm_add_city,
-    )
+    confirm_add_btn = ft.Button(tr(lang(), "add_btn"), icon=ft.Icons.ADD, disabled=True, on_click=confirm_add_city)
     cancel_add_btn = ft.TextButton(content=tr(lang(), "cancel_btn"), on_click=close_dialog)
     dialog_title = ft.Text(tr(lang(), "add_city_dialog_title"))
 
     dialog = ft.AlertDialog(
         title=dialog_title,
-        content=ft.Container(
-            width=360,
-            content=ft.Column(
-                tight=True,
-                spacing=8,
-                controls=[
-                    search_input,
-                    search_status,
-                    search_results,
-                ],
-            ),
-        ),
-        actions=[
-            cancel_add_btn,
-            confirm_add_btn,
-        ],
+        content=ft.Container(width=360, content=ft.Column(tight=True, spacing=8, controls=[search_input, search_status, search_results])),
+        actions=[cancel_add_btn, confirm_add_btn],
     )
     page.overlay.append(dialog)
 
     def open_search(e):
+        sync_theme_from_device_and_apply(force_redraw=False)
+        pal = palette()
+        dialog.bgcolor = pal["bg"]
+        dialog_title.color = pal["text"]
+        search_input.color = pal["text"]
+        search_status.color = pal["muted"]
         if search_timer["handle"]:
             search_timer["handle"].cancel()
         search_seq["id"] += 1
@@ -2508,11 +2575,7 @@ def main(page: ft.Page):
     tab_globe = ft.Tab(label=tr(lang(), "tab_globe"), icon=ft.Icons.PUBLIC)
     globe_title_text = ft.Text(tr(lang(), "globe_title"), size=20, weight=ft.FontWeight.BOLD)
     globe_desc_text = ft.Text(tr(lang(), "globe_desc"), text_align=ft.TextAlign.CENTER)
-    globe_open_btn = ft.Button(
-        tr(lang(), "globe_open"),
-        icon=ft.Icons.OPEN_IN_BROWSER,
-        url="/globe_view.html",
-    )
+    globe_open_btn = ft.Button(tr(lang(), "globe_open"), icon=ft.Icons.OPEN_IN_BROWSER, url="/globe_view.html")
 
     add_city_label = ft.Text(tr(lang(), "add_city"), size=12, weight=ft.FontWeight.W_500)
     add_city_button = ft.Container(
@@ -2520,15 +2583,7 @@ def main(page: ft.Page):
         on_click=open_search,
         ink=True,
         border_radius=8,
-        content=ft.Row(
-            spacing=6,
-            tight=True,
-            vertical_alignment=ft.CrossAxisAlignment.CENTER,
-            controls=[
-                ft.Icon(ft.Icons.ADD, size=20),
-                add_city_label,
-            ],
-        ),
+        content=ft.Row(spacing=6, tight=True, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[ft.Icon(ft.Icons.ADD, size=20), add_city_label]),
     )
 
     tabs = ft.Tabs(
@@ -2536,16 +2591,14 @@ def main(page: ft.Page):
         length=2,
         expand=True,
         animation_duration=0,
+        on_change=lambda e: sync_theme_from_device_and_apply(force_redraw=False),
         content=ft.Column(
             expand=True,
             controls=[
                 ft.Row(
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     controls=[
-                        ft.Container(
-                            expand=True,
-                            content=ft.TabBar(tabs=[tab_cities, tab_globe]),
-                        ),
+                        ft.Container(expand=True, content=ft.TabBar(tabs=[tab_cities, tab_globe])),
                         add_city_button,
                     ],
                 ),
@@ -2560,13 +2613,7 @@ def main(page: ft.Page):
                                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                                 alignment=ft.MainAxisAlignment.CENTER,
                                 spacing=16,
-                                controls=[
-                                    ft.Icon(ft.Icons.PUBLIC, size=80, color=ft.Colors.CYAN_300),
-                                    globe_title_text,
-                                    globe_desc_text,
-                                    globe_open_btn,
-                                    globe_status,
-                                ],
+                                controls=[ft.Icon(ft.Icons.PUBLIC, size=80, color=ft.Colors.CYAN_700 if state["is_day"] else ft.Colors.CYAN_300), globe_title_text, globe_desc_text, globe_open_btn, globe_status],
                             ),
                         ),
                     ],
@@ -2575,24 +2622,40 @@ def main(page: ft.Page):
         ),
     )
 
+    loc_icon_btn = ft.IconButton(
+        icon=ft.Icons.MY_LOCATION,
+        tooltip=tr(lang(), "loc_tooltip"),
+        icon_color=ft.Colors.CYAN_700 if state["is_day"] else ft.Colors.CYAN_300,
+        on_click=open_location_consent_dialog,
+    )
+
     refresh_icon_btn = ft.IconButton(
         icon=ft.Icons.REFRESH,
         tooltip=tr(lang(), "refresh_tooltip"),
-        icon_color=ft.Colors.GREY_300,
+        icon_color=palette()["muted"],
         on_click=refresh_cities_now,
     )
 
     def apply_language_ui():
         l = lang()
+        pal = palette()
         page.title = tr(l, "page_title")
         appbar_title_text.value = tr(l, "appbar_title")
+        appbar_title_text.color = pal["text"]
+        loc_icon_btn.tooltip = tr(l, "loc_tooltip")
+        loc_icon_btn.icon_color = ft.Colors.CYAN_700 if state["is_day"] else ft.Colors.CYAN_300
         refresh_icon_btn.tooltip = tr(l, "refresh_tooltip")
+        refresh_icon_btn.icon_color = pal["muted"]
         add_city_label.value = tr(l, "add_city")
+        add_city_label.color = pal["text"]
 
         tab_cities.label = tr(l, "tab_cities")
         tab_globe.label = tr(l, "tab_globe")
         globe_title_text.value = tr(l, "globe_title")
+        globe_title_text.color = pal["text"]
         globe_desc_text.value = tr(l, "globe_desc")
+        globe_desc_text.color = pal["muted"]
+        globe_status.color = pal["muted"]
         globe_open_btn.text = tr(l, "globe_open")
 
         dialog_title.value = tr(l, "add_city_dialog_title")
@@ -2613,6 +2676,7 @@ def main(page: ft.Page):
         chosen = lang_dropdown.value
         if chosen in I18N and chosen != state["lang"]:
             state["lang"] = chosen
+            sync_theme_from_device_and_apply(force_redraw=False)
             apply_language_ui()
 
     lang_dropdown = ft.Dropdown(
@@ -2631,7 +2695,7 @@ def main(page: ft.Page):
         on_select=on_language_change,
     )
 
-    appbar_title_text = ft.Text(tr(lang(), "appbar_title"))
+    appbar_title_text = ft.Text(tr(lang(), "appbar_title"), color=palette()["text"])
     season_emojis_strip = ft.Row(
         spacing=8,
         vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -2644,28 +2708,20 @@ def main(page: ft.Page):
             ft.Text("🌪️", size=14),
         ],
     )
-    appbar_title_column = ft.Column(
-        spacing=2,
-        tight=True,
-        alignment=ft.MainAxisAlignment.CENTER,
-        controls=[
-            appbar_title_text,
-            season_emojis_strip,
-        ],
-    )
+    appbar_title_column = ft.Column(spacing=2, tight=True, alignment=ft.MainAxisAlignment.CENTER, controls=[appbar_title_text, season_emojis_strip])
     page.appbar = ft.AppBar(
+        bgcolor=palette()["appbar_bg"],
+        color=palette()["text"],
         title=appbar_title_column,
         toolbar_height=76,
         actions=[
+            loc_icon_btn,
             refresh_icon_btn,
-            ft.Container(
-                padding=ft.Padding.only(right=10),
-                alignment=ft.Alignment.CENTER,
-                content=lang_dropdown,
-            ),
+            ft.Container(padding=ft.Padding.only(right=10), alignment=ft.Alignment.CENTER, content=lang_dropdown),
         ],
     )
     page.add(tabs)
+    sync_theme_from_device_and_apply(force_redraw=False)
     render_cities()
 
 
