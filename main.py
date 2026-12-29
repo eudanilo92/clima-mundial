@@ -1665,13 +1665,155 @@ def main(page: ft.Page):
                 state["hourly_offsets"].setdefault(day_str, 0)
             render_details_view(city, replace_top=True)
 
-        def shift_hourly_window(day_str: str, delta: int, total_items: int, window_size: int = 8):
-            max_offset = max(0, total_items - window_size)
-            cur_offset = int(state["hourly_offsets"].get(day_str, 0))
-            new_offset = max(0, min(max_offset, cur_offset + delta))
-            if new_offset != cur_offset:
+        def build_hourly_strip(day_str: str, hourly_entries: list[dict]) -> ft.Container:
+            """Constrói a faixa horária com atualização in-place (sem subir a página) e transição suave."""
+            window_size = 8
+            total_hours = len(hourly_entries)
+            max_offset = max(0, total_hours - window_size)
+
+            def build_cards_row(offset_val: int) -> ft.Row:
+                visible = hourly_entries[offset_val : offset_val + window_size]
+                cards = []
+                for entry in visible:
+                    h_temp = "--" if entry["temp"] is None else f"{round(entry['temp'])}{unit_sym}"
+                    h_icon = get_weather_icon(
+                        entry["code"],
+                        is_day=entry["is_day"],
+                        temp=entry["temp"] if entry["temp"] is not None else 20,
+                        unit=unit,
+                    )
+                    h_precip = float(entry["precip"] or 0.0)
+                    cards.append(
+                        ft.Container(
+                            expand=1,
+                            padding=ft.Padding.only(left=6, right=6, top=8, bottom=8),
+                            border_radius=8,
+                            bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
+                            content=ft.Column(
+                                spacing=3,
+                                tight=True,
+                                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                                controls=[
+                                    ft.Text(entry["time"], size=11, weight=ft.FontWeight.W_600),
+                                    ft.Text(h_icon, size=18),
+                                    ft.Text(h_temp, size=13, weight=ft.FontWeight.BOLD),
+                                    ft.Text(f"💧 {h_precip:.1f}", size=10, color=ft.Colors.CYAN_200),
+                                ],
+                            ),
+                        )
+                    )
+                return ft.Row(spacing=6, controls=cards)
+
+            cur_offset = max(0, min(max_offset, int(state["hourly_offsets"].get(day_str, 0))))
+            state["hourly_offsets"][day_str] = cur_offset
+
+            sliding_track = ft.Container(
+                padding=ft.Padding.only(left=40, right=40),
+                offset=ft.Offset(0, 0),
+                opacity=1.0,
+                animate_offset=ft.Animation(260, ft.AnimationCurve.EASE_OUT_CUBIC),
+                animate_opacity=ft.Animation(220, ft.AnimationCurve.EASE_OUT),
+                content=build_cards_row(cur_offset),
+            )
+
+            left_icon_btn = ft.IconButton(
+                icon=ft.Icons.CHEVRON_LEFT,
+                icon_color=ft.Colors.WHITE if cur_offset > 0 else ft.Colors.GREY_600,
+                tooltip=tr(l, "prev_hours_tooltip"),
+                disabled=cur_offset <= 0,
+            )
+            right_icon_btn = ft.IconButton(
+                icon=ft.Icons.CHEVRON_RIGHT,
+                icon_color=ft.Colors.WHITE if cur_offset < max_offset else ft.Colors.GREY_600,
+                tooltip=tr(l, "next_hours_tooltip"),
+                disabled=cur_offset >= max_offset,
+            )
+
+            anim_lock = {"busy": False}
+
+            async def animate_shift(delta: int):
+                if anim_lock["busy"]:
+                    return
+                old_offset = max(0, min(max_offset, int(state["hourly_offsets"].get(day_str, 0))))
+                new_offset = max(0, min(max_offset, old_offset + delta))
+                if new_offset == old_offset:
+                    return
+
+                anim_lock["busy"] = True
+                # Sai suavemente para o lado oposto ao movimento
+                sliding_track.offset = ft.Offset(-0.08 if delta > 0 else 0.08, 0)
+                sliding_track.opacity = 0.25
+                sliding_track.update()
+                await asyncio.sleep(0.14)
+
+                # Troca os cards sem reconstruir a página (mantém o scroll intacto)
                 state["hourly_offsets"][day_str] = new_offset
-                render_details_view(city, replace_top=True)
+                sliding_track.content = build_cards_row(new_offset)
+                sliding_track.offset = ft.Offset(0.08 if delta > 0 else -0.08, 0)
+                sliding_track.opacity = 0.25
+
+                left_icon_btn.disabled = new_offset <= 0
+                left_icon_btn.icon_color = ft.Colors.WHITE if new_offset > 0 else ft.Colors.GREY_600
+                right_icon_btn.disabled = new_offset >= max_offset
+                right_icon_btn.icon_color = ft.Colors.WHITE if new_offset < max_offset else ft.Colors.GREY_600
+                left_icon_btn.update()
+                right_icon_btn.update()
+                sliding_track.update()
+                await asyncio.sleep(0.03)
+
+                # Entra suavemente até a posição central
+                sliding_track.offset = ft.Offset(0, 0)
+                sliding_track.opacity = 1.0
+                sliding_track.update()
+                await asyncio.sleep(0.24)
+                anim_lock["busy"] = False
+
+            left_icon_btn.on_click = lambda e: page.run_task(animate_shift, -4)
+            right_icon_btn.on_click = lambda e: page.run_task(animate_shift, 4)
+
+            left_arrow = ft.Container(
+                width=36,
+                height=96,
+                border_radius=10,
+                bgcolor=ft.Colors.with_opacity(0.65, ft.Colors.BLACK),
+                blur=ft.Blur(8, 8, ft.BlurTileMode.CLAMP),
+                alignment=ft.Alignment.CENTER,
+                content=left_icon_btn,
+            )
+            right_arrow = ft.Container(
+                width=36,
+                height=96,
+                border_radius=10,
+                bgcolor=ft.Colors.with_opacity(0.65, ft.Colors.BLACK),
+                blur=ft.Blur(8, 8, ft.BlurTileMode.CLAMP),
+                alignment=ft.Alignment.CENTER,
+                content=right_icon_btn,
+            )
+
+            return ft.Container(
+                margin=ft.Margin.only(top=6),
+                clip_behavior=ft.ClipBehavior.HARD_EDGE,
+                content=ft.Stack(
+                    alignment=ft.Alignment.CENTER,
+                    controls=[
+                        sliding_track,
+                        ft.Container(
+                            left=0,
+                            top=0,
+                            bottom=0,
+                            alignment=ft.Alignment.CENTER_LEFT,
+                            content=left_arrow,
+                        ),
+                        ft.Container(
+                            right=0,
+                            top=0,
+                            bottom=0,
+                            alignment=ft.Alignment.CENTER_RIGHT,
+                            content=right_arrow,
+                        ),
+                    ],
+                ),
+            )
 
         daily_codes = daily.get("weather_code", [])
         days_column = ft.Column(spacing=6)
@@ -1716,105 +1858,7 @@ def main(page: ft.Page):
             if is_expanded:
                 hourly_entries = get_hourly_forecast_for_day(city["lat"], city["lon"], day_str, unit)
                 if hourly_entries:
-                    window_size = 8
-                    total_hours = len(hourly_entries)
-                    max_offset = max(0, total_hours - window_size)
-                    offset = max(0, min(max_offset, int(state["hourly_offsets"].get(day_str, 0))))
-                    state["hourly_offsets"][day_str] = offset
-                    visible_entries = hourly_entries[offset : offset + window_size]
-
-                    hour_cards = []
-                    for entry in visible_entries:
-                        h_temp = "--" if entry["temp"] is None else f"{round(entry['temp'])}{unit_sym}"
-                        h_icon = get_weather_icon(
-                            entry["code"],
-                            is_day=entry["is_day"],
-                            temp=entry["temp"] if entry["temp"] is not None else 20,
-                            unit=unit,
-                        )
-                        h_precip = float(entry["precip"] or 0.0)
-                        hour_cards.append(
-                            ft.Container(
-                                expand=1,
-                                padding=ft.Padding.only(left=6, right=6, top=8, bottom=8),
-                                border_radius=8,
-                                bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
-                                content=ft.Column(
-                                    spacing=3,
-                                    tight=True,
-                                    horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-                                    controls=[
-                                        ft.Text(entry["time"], size=11, weight=ft.FontWeight.W_600),
-                                        ft.Text(h_icon, size=18),
-                                        ft.Text(h_temp, size=13, weight=ft.FontWeight.BOLD),
-                                        ft.Text(f"💧 {h_precip:.1f}", size=10, color=ft.Colors.CYAN_200),
-                                    ],
-                                ),
-                            )
-                        )
-
-                    left_arrow = ft.Container(
-                        width=36,
-                        height=96,
-                        border_radius=10,
-                        bgcolor=ft.Colors.with_opacity(0.65, ft.Colors.BLACK),
-                        blur=ft.Blur(8, 8, ft.BlurTileMode.CLAMP),
-                        alignment=ft.Alignment.CENTER,
-                        content=ft.IconButton(
-                            icon=ft.Icons.CHEVRON_LEFT,
-                            icon_color=ft.Colors.WHITE if offset > 0 else ft.Colors.GREY_600,
-                            tooltip=tr(l, "prev_hours_tooltip"),
-                            disabled=offset <= 0,
-                            on_click=lambda e, d=day_str, t=total_hours: shift_hourly_window(d, -4, t, window_size),
-                        ),
-                    )
-                    right_arrow = ft.Container(
-                        width=36,
-                        height=96,
-                        border_radius=10,
-                        bgcolor=ft.Colors.with_opacity(0.65, ft.Colors.BLACK),
-                        blur=ft.Blur(8, 8, ft.BlurTileMode.CLAMP),
-                        alignment=ft.Alignment.CENTER,
-                        content=ft.IconButton(
-                            icon=ft.Icons.CHEVRON_RIGHT,
-                            icon_color=ft.Colors.WHITE if offset < max_offset else ft.Colors.GREY_600,
-                            tooltip=tr(l, "next_hours_tooltip"),
-                            disabled=offset >= max_offset,
-                            on_click=lambda e, d=day_str, t=total_hours: shift_hourly_window(d, 4, t, window_size),
-                        ),
-                    )
-
-                    day_controls.append(
-                        ft.Container(
-                            margin=ft.Margin.only(top=6),
-                            content=ft.Stack(
-                                alignment=ft.Alignment.CENTER,
-                                controls=[
-                                    ft.Container(
-                                        padding=ft.Padding.only(left=40, right=40),
-                                        content=ft.Row(
-                                            spacing=6,
-                                            controls=hour_cards,
-                                        ),
-                                    ),
-                                    ft.Container(
-                                        left=0,
-                                        top=0,
-                                        bottom=0,
-                                        alignment=ft.Alignment.CENTER_LEFT,
-                                        content=left_arrow,
-                                    ),
-                                    ft.Container(
-                                        right=0,
-                                        top=0,
-                                        bottom=0,
-                                        alignment=ft.Alignment.CENTER_RIGHT,
-                                        content=right_arrow,
-                                    ),
-                                ],
-                            ),
-                        )
-                    )
+                    day_controls.append(build_hourly_strip(day_str, hourly_entries))
                 else:
                     day_controls.append(
                         ft.Container(
