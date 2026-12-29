@@ -4,8 +4,10 @@ import os
 import threading
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 import flet as ft
+import requests
 from weather_api import (
     DEFAULT_CITIES,
     detect_coastal,
@@ -22,6 +24,16 @@ from globe import generate_globe_html
 
 CITIES_FILE = Path(__file__).parent / "cities.json"
 
+CITY_PHOTO_FALLBACKS = {
+    "sao paulo": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/4c/Avenida_Paulista%2C_S%C3%A3o_Paulo%2C_Brazil.jpg/1280px-Avenida_Paulista%2C_S%C3%A3o_Paulo%2C_Brazil.jpg",
+    "rio de janeiro": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/98/Cidade_Maravilhosa_-_Rio_de_Janeiro.jpg/1280px-Cidade_Maravilhosa_-_Rio_de_Janeiro.jpg",
+    "curitiba": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/6b/Jardim_Bot%C3%A2nico_de_Curitiba_-_PR_-_Brasil.jpg/1280px-Jardim_Bot%C3%A2nico_de_Curitiba_-_PR_-_Brasil.jpg",
+}
+
+_PHOTO_SESSION = requests.Session()
+_PHOTO_SESSION.headers.update({"User-Agent": "OrbitWeatherApp/1.0"})
+_photo_cache = {}
+
 
 def load_cities():
     if CITIES_FILE.exists():
@@ -32,6 +44,57 @@ def load_cities():
 
 def save_cities(cities):
     CITIES_FILE.write_text(json.dumps(cities, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def resolve_city_photo_url(city_name: str) -> str | None:
+    """Busca foto da cidade via Wikipedia REST API (com cache e fallback para capitais conhecidas)."""
+    key = (city_name or "").strip().lower()
+    if not key:
+        return None
+    if key in _photo_cache:
+        return _photo_cache[key]
+
+    if key in CITY_PHOTO_FALLBACKS:
+        _photo_cache[key] = CITY_PHOTO_FALLBACKS[key]
+        return _photo_cache[key]
+
+    for lang in ("pt", "en"):
+        try:
+            url = f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{quote(city_name)}"
+            resp = _PHOTO_SESSION.get(url, timeout=4)
+            if resp.ok:
+                data = resp.json()
+                thumb = (data.get("thumbnail") or {}).get("source")
+                orig = (data.get("originalimage") or {}).get("source")
+                chosen = thumb or orig
+                if chosen:
+                    _photo_cache[key] = chosen
+                    return chosen
+        except Exception:
+            pass
+
+    _photo_cache[key] = None
+    return None
+
+
+def weather_theme_colors(code: int, is_day: int):
+    """Retorna (cor_topo, cor_base, cor_borda_banner, rotulo_clima) para o overlay da tela."""
+    is_storm = code in (95, 96, 99)
+    is_rain = code in (51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82)
+    is_snow = code in (71, 73, 75, 77, 85, 86)
+    is_fog = code in (45, 48)
+
+    if is_storm:
+        return ("#1b1438", "#070913", "#fbbf24", "Tempestade com raios")
+    if is_rain:
+        return ("#0f2942", "#060d17", "#38bdf8", "Chuva no momento")
+    if is_snow:
+        return ("#1e3a5f", "#0b1320", "#bae6fd", "Frio / Neve")
+    if is_fog:
+        return ("#29323c", "#0c1015", "#94a3b8", "Neblina / Névoa")
+    if not is_day:
+        return ("#0b132b", "#05070f", "#818cf8", "Noite limpa")
+    return ("#0e4a6d", "#07131f", "#facc15", "Dia claro / Ensolarado")
 
 
 def format_local_time_and_tz(summary: dict | None, weather_data: dict | None = None) -> str:
@@ -77,20 +140,70 @@ def main(page: ft.Page):
     page.window_height = 760
 
     cities = load_cities()
-    state = {"unit": "celsius", "selected_city": None, "temps_map": {}, "refreshing": False}
+    state = {
+        "unit": "celsius",
+        "selected_city": None,
+        "preview_city_key": None,
+        "temps_map": {},
+        "summary_map": {},
+        "refreshing": False,
+    }
     search_timer = {"handle": None}
     search_seq = {"id": 0}
     search_cache = {}
     prefetch_cache = {}
     selected_search_item = {"data": None}
     cards_map = {}
+    card_tiles_map = {}
     card_refs = {}
     anim_tasks = []
+    bg_anim_task = {"task": None}
 
     cities_list_view = ft.ListView(expand=True, spacing=8, padding=12)
     globe_status = ft.Text("", size=13, color=ft.Colors.GREY_400)
     status_snack = ft.SnackBar(content=ft.Text(""), duration=2000)
     page.overlay.append(status_snack)
+
+    # Camadas de plano de fundo dinâmico da tela inicial
+    bg_image = ft.Image(
+        src="",
+        fit=ft.ImageFit.COVER,
+        opacity=0.0,
+        expand=True,
+    )
+    bg_gradient_overlay = ft.Container(
+        expand=True,
+        gradient=ft.LinearGradient(
+            begin=ft.Alignment.TOP_CENTER,
+            end=ft.Alignment.BOTTOM_CENTER,
+            colors=["#0e1726", "#070b12"],
+        ),
+        opacity=0.92,
+    )
+    bg_rain_1 = ft.Container(width=2, height=18, bgcolor="#7dd3fc", left=60, top=40, opacity=0.0, border_radius=4)
+    bg_rain_2 = ft.Container(width=2, height=22, bgcolor="#38bdf8", left=180, top=110, opacity=0.0, border_radius=4)
+    bg_rain_3 = ft.Container(width=2, height=16, bgcolor="#bae6fd", left=320, top=70, opacity=0.0, border_radius=4)
+    bg_lightning = ft.Container(expand=True, bgcolor="#fef08a", opacity=0.0)
+    bg_star_1 = ft.Text("✦", size=18, color="#fde68a", left=45, top=85, opacity=0.0)
+    bg_star_2 = ft.Text("✧", size=14, color="#bae6fd", right=65, top=125, opacity=0.0)
+
+    preview_banner_title = ft.Text("Toque 1x em uma cidade para mudar o cenário", size=13, weight=ft.FontWeight.BOLD)
+    preview_banner_meta = ft.Text("Toque 2x no mesmo card para abrir 10 dias", size=11, color=ft.Colors.GREY_300)
+    preview_banner = ft.Container(
+        margin=ft.Padding.only(left=12, right=12, top=10),
+        padding=ft.Padding.only(left=12, right=12, top=8, bottom=8),
+        border_radius=10,
+        bgcolor="#111827cc",
+        border=ft.Border.all(1, "#334155"),
+        content=ft.Row(
+            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            controls=[
+                ft.Column(spacing=1, tight=True, controls=[preview_banner_title, preview_banner_meta]),
+                ft.Icon(ft.Icons.WALLPAPER, size=18, color=ft.Colors.AMBER_300),
+            ],
+        ),
+    )
 
     def show_toast(msg: str):
         status_snack.content = ft.Text(msg)
@@ -109,8 +222,115 @@ def main(page: ft.Page):
                 task.cancel()
         anim_tasks.clear()
 
+    def restart_background_weather_fx(code: int, is_day: int):
+        if bg_anim_task["task"] and not bg_anim_task["task"].done():
+            bg_anim_task["task"].cancel()
+        bg_anim_task["task"] = None
+
+        is_storm = code in (95, 96, 99)
+        is_rain = code in (51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82) or is_storm
+        is_clear_night = (not is_day) and (code in (0, 1))
+
+        bg_rain_1.opacity = 0.0
+        bg_rain_2.opacity = 0.0
+        bg_rain_3.opacity = 0.0
+        bg_lightning.opacity = 0.0
+        bg_star_1.opacity = 0.0
+        bg_star_2.opacity = 0.0
+
+        if not (is_rain or is_storm or is_clear_night):
+            return
+
+        async def fx_loop():
+            step = 0
+            try:
+                while True:
+                    await asyncio.sleep(0.24)
+                    step += 1
+                    if is_rain:
+                        bg_rain_1.top = 20 + ((step * 42) % 420)
+                        bg_rain_2.top = 90 + ((step * 55) % 420)
+                        bg_rain_3.top = 50 + ((step * 48) % 420)
+                        bg_rain_1.opacity = 0.32
+                        bg_rain_2.opacity = 0.24
+                        bg_rain_3.opacity = 0.28
+                    if is_storm:
+                        bg_lightning.opacity = 0.14 if (step % 11 in (1, 2)) else 0.0
+                    if is_clear_night:
+                        bg_star_1.opacity = 0.75 if (step % 5 in (0, 1)) else 0.15
+                        bg_star_2.opacity = 0.75 if (step % 5 in (2, 3)) else 0.15
+                    if page.session:
+                        bg_rain_1.update()
+                        bg_rain_2.update()
+                        bg_rain_3.update()
+                        bg_lightning.update()
+                        bg_star_1.update()
+                        bg_star_2.update()
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                pass
+
+        bg_anim_task["task"] = page.run_task(fx_loop)
+
+    def apply_city_backdrop(city: dict):
+        key = city_key(city)
+        summary = state["summary_map"].get(key) or {}
+        code = summary.get("code", 0)
+        is_day = summary.get("is_day", 1)
+        temp_val = state["temps_map"].get(key)
+        unit_sym = "°F" if state["unit"] == "fahrenheit" else "°C"
+        local_time = format_local_time_and_tz(summary)
+
+        top_c, bot_c, border_c, cond_label = weather_theme_colors(code, is_day)
+        bg_gradient_overlay.gradient = ft.LinearGradient(
+            begin=ft.Alignment.TOP_CENTER,
+            end=ft.Alignment.BOTTOM_CENTER,
+            colors=[f"{top_c}D9", f"{bot_c}F2"],
+        )
+        preview_banner.border = ft.Border.all(1, border_c)
+
+        temp_txt = f"{temp_val}{unit_sym}" if temp_val is not None else "--"
+        time_txt = f" • {local_time}" if local_time else ""
+        preview_banner_title.value = f"{city['name']} — {temp_txt} ({cond_label}){time_txt}"
+        preview_banner_meta.value = "Toque novamente no card para ver a previsão de 10 dias"
+        page.update()
+
+        restart_background_weather_fx(code, is_day)
+
+        def load_photo():
+            photo_url = resolve_city_photo_url(city["name"])
+            if state["preview_city_key"] != key:
+                return
+            if photo_url:
+                bg_image.src = photo_url
+                bg_image.opacity = 0.42
+            else:
+                bg_image.opacity = 0.0
+            try:
+                if page.session:
+                    bg_image.update()
+            except Exception:
+                pass
+
+        threading.Thread(target=load_photo, daemon=True).start()
+
+    def sync_selected_card_highlight():
+        active_key = state["preview_city_key"]
+        for k, tile in card_tiles_map.items():
+            tile.bgcolor = "#1e293bCC" if k == active_key else "#0f172aB8"
+        page.update()
+
+    def handle_city_card_tap(city: dict):
+        key = city_key(city)
+        if state["preview_city_key"] == key:
+            open_details(city)
+            return
+        state["preview_city_key"] = key
+        sync_selected_card_highlight()
+        apply_city_backdrop(city)
+
     def build_animated_weather_badge(code: int, is_day: int, temp_val, unit: str, fallback_icon: str = "🌡️"):
-        """Badge animado (56x38) para chuva, tempestade com raios, noite limpa com brilhos, neve e sol."""
         temp_c = None
         if isinstance(temp_val, (int, float)):
             temp_c = (temp_val - 32) * 5 / 9 if unit == "fahrenheit" else float(temp_val)
@@ -134,34 +354,9 @@ def main(page: ft.Page):
 
         main_icon = ft.Text(base_icon, size=22)
 
-        drop_a = ft.Container(
-            width=2,
-            height=7 if is_rain else 5,
-            border_radius=4,
-            bgcolor=ft.Colors.CYAN_200 if is_rain else ft.Colors.WHITE,
-            left=10,
-            top=20,
-            opacity=0.0,
-        )
-        drop_b = ft.Container(
-            width=2,
-            height=7 if is_rain else 5,
-            border_radius=4,
-            bgcolor=ft.Colors.CYAN_300 if is_rain else ft.Colors.WHITE,
-            left=24,
-            top=22,
-            opacity=0.0,
-        )
-        drop_c = ft.Container(
-            width=2,
-            height=7 if is_rain else 5,
-            border_radius=4,
-            bgcolor=ft.Colors.CYAN_200 if is_rain else ft.Colors.WHITE,
-            left=38,
-            top=18,
-            opacity=0.0,
-        )
-
+        drop_a = ft.Container(width=2, height=7 if is_rain else 5, border_radius=4, bgcolor=ft.Colors.CYAN_200 if is_rain else ft.Colors.WHITE, left=10, top=20, opacity=0.0)
+        drop_b = ft.Container(width=2, height=7 if is_rain else 5, border_radius=4, bgcolor=ft.Colors.CYAN_300 if is_rain else ft.Colors.WHITE, left=24, top=22, opacity=0.0)
+        drop_c = ft.Container(width=2, height=7 if is_rain else 5, border_radius=4, bgcolor=ft.Colors.CYAN_200 if is_rain else ft.Colors.WHITE, left=38, top=18, opacity=0.0)
         bolt = ft.Text("⚡", size=13, color=ft.Colors.AMBER_300, right=4, top=14, opacity=0.0)
         spark_1 = ft.Text("✦", size=10, color=ft.Colors.AMBER_200, left=4, top=2, opacity=0.0)
         spark_2 = ft.Text("✧", size=9, color=ft.Colors.CYAN_100, right=4, top=4, opacity=0.0)
@@ -188,7 +383,6 @@ def main(page: ft.Page):
                 while True:
                     await asyncio.sleep(0.28)
                     step += 1
-
                     if is_rain or is_snow:
                         offsets = [20, 26, 32]
                         drop_a.top = offsets[step % 3]
@@ -198,22 +392,13 @@ def main(page: ft.Page):
                         drop_b.opacity = 0.65
                         drop_c.opacity = 0.85
                     else:
-                        drop_a.opacity = 0.0
-                        drop_b.opacity = 0.0
-                        drop_c.opacity = 0.0
-
-                    if is_storm:
-                        bolt.opacity = 1.0 if (step % 5 in (1, 2)) else 0.15
-                    else:
-                        bolt.opacity = 0.0
-
+                        drop_a.opacity = drop_b.opacity = drop_c.opacity = 0.0
+                    bolt.opacity = (1.0 if (step % 5 in (1, 2)) else 0.15) if is_storm else 0.0
                     if is_clear_night:
                         spark_1.opacity = 0.95 if (step % 4 in (0, 1)) else 0.2
                         spark_2.opacity = 0.95 if (step % 4 in (2, 3)) else 0.2
                     else:
-                        spark_1.opacity = 0.0
-                        spark_2.opacity = 0.0
-
+                        spark_1.opacity = spark_2.opacity = 0.0
                     if page.session:
                         badge.update()
             except asyncio.CancelledError:
@@ -243,7 +428,12 @@ def main(page: ft.Page):
         key = city_key(city)
         cities = [c for c in cities if city_key(c) != key]
         state["temps_map"].pop(key, None)
+        state["summary_map"].pop(key, None)
         card_refs.pop(key, None)
+        card_tiles_map.pop(key, None)
+        if state["preview_city_key"] == key:
+            state["preview_city_key"] = None
+            bg_image.opacity = 0.0
 
         card = cards_map.pop(key, None)
         if card and card in cities_list_view.controls:
@@ -276,6 +466,7 @@ def main(page: ft.Page):
         threshold = 110.0
         drag_x = 0.0
         is_pinned = bool(city.get("pinned", False))
+        is_selected = state["preview_city_key"] == key
 
         badge_container, icon_text = build_animated_weather_badge(
             code=code,
@@ -319,41 +510,47 @@ def main(page: ft.Page):
             ),
         )
 
+        tile = ft.ListTile(
+            bgcolor="#1e293bCC" if is_selected else "#0f172aB8",
+            title=ft.Row(
+                spacing=6,
+                controls=[
+                    ft.Icon(ft.Icons.PUSH_PIN, size=16, color=ft.Colors.AMBER_300)
+                    if is_pinned
+                    else ft.Container(width=0),
+                    ft.Text(city["name"], weight=ft.FontWeight.BOLD, size=18),
+                ],
+            ),
+            subtitle=ft.Text(subtitle_label, size=12, color=ft.Colors.GREY_300),
+            trailing=ft.Row(
+                tight=True,
+                spacing=6,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    badge_container,
+                    temp_text,
+                    ft.IconButton(
+                        icon=ft.Icons.DELETE_OUTLINE,
+                        icon_color=ft.Colors.RED_300,
+                        tooltip="Remover cidade",
+                        on_click=lambda e, c=city: remove_city(c),
+                    ),
+                    ft.IconButton(
+                        icon=ft.Icons.CHEVRON_RIGHT,
+                        tooltip="Ver detalhes (10 dias)",
+                        on_click=lambda e, c=city: open_details(c),
+                    ),
+                ],
+            ),
+            on_click=lambda e, c=city: handle_city_card_tap(c),
+        )
+        card_tiles_map[key] = tile
+
         card = ft.Card(
             margin=0,
-            content=ft.ListTile(
-                title=ft.Row(
-                    spacing=6,
-                    controls=[
-                        ft.Icon(ft.Icons.PUSH_PIN, size=16, color=ft.Colors.AMBER_300)
-                        if is_pinned
-                        else ft.Container(width=0),
-                        ft.Text(city["name"], weight=ft.FontWeight.BOLD, size=18),
-                    ],
-                ),
-                subtitle=ft.Text(subtitle_label, size=12, color=ft.Colors.GREY_400),
-                trailing=ft.Row(
-                    tight=True,
-                    spacing=6,
-                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                    controls=[
-                        badge_container,
-                        temp_text,
-                        ft.IconButton(
-                            icon=ft.Icons.DELETE_OUTLINE,
-                            icon_color=ft.Colors.RED_300,
-                            tooltip="Remover cidade",
-                            on_click=lambda e, c=city: remove_city(c),
-                        ),
-                        ft.IconButton(
-                            icon=ft.Icons.CHEVRON_RIGHT,
-                            tooltip="Ver detalhes (10 dias)",
-                            on_click=lambda e, c=city: open_details(c),
-                        ),
-                    ],
-                ),
-                on_click=lambda e, c=city: open_details(c),
-            ),
+            color="#00000000",
+            elevation=0,
+            content=tile,
         )
 
         foreground = ft.Container(
@@ -371,26 +568,22 @@ def main(page: ft.Page):
             drag_x += e.delta_x
             clamped = max(-180.0, min(180.0, drag_x))
             foreground.offset = ft.Offset(clamped / 320.0, 0)
-
             if drag_x >= threshold:
                 background.bgcolor = ft.Colors.BLUE_700
             elif drag_x <= -threshold:
                 background.bgcolor = ft.Colors.RED_700
             else:
                 background.bgcolor = ft.Colors.SURFACE_CONTAINER_LOW
-
             page.update()
 
         def on_pan_end(e: ft.DragEndEvent):
             nonlocal drag_x
             triggered_right = drag_x >= threshold
             triggered_left = drag_x <= -threshold
-
             drag_x = 0.0
             foreground.offset = ft.Offset(0, 0)
             background.bgcolor = ft.Colors.SURFACE_CONTAINER_LOW
             page.update()
-
             if triggered_right:
                 pin_city_to_top(city)
             elif triggered_left:
@@ -433,6 +626,7 @@ def main(page: ft.Page):
             icon_str = summary["icon"]
             local_time_str = format_local_time_and_tz(summary)
             state["temps_map"][key] = summary["temp"]
+            state["summary_map"][key] = summary
             prefetch_cache[(key, unit)] = summary
         except Exception:
             temp_str = "--"
@@ -453,6 +647,7 @@ def main(page: ft.Page):
         sort_cities_inplace()
         cities_list_view.controls.clear()
         cards_map.clear()
+        card_tiles_map.clear()
         card_refs.clear()
         unit = state["unit"]
         unit_sym = "°F" if unit == "fahrenheit" else "°C"
@@ -478,6 +673,7 @@ def main(page: ft.Page):
                 is_day = summary.get("is_day", 1)
                 local_time_str = format_local_time_and_tz(summary)
                 new_temps_map[key] = temp_val
+                state["summary_map"][key] = summary
             else:
                 temp_val = None
                 temp_str = "--"
@@ -808,6 +1004,7 @@ def main(page: ft.Page):
                 icon_str = prefetched["icon"]
                 local_time_str = format_local_time_and_tz(prefetched)
                 state["temps_map"][key] = prefetched["temp"]
+                state["summary_map"][key] = prefetched
                 card = build_city_card(
                     new_city,
                     temp_str,
@@ -879,6 +1076,28 @@ def main(page: ft.Page):
         dialog.open = True
         page.update()
 
+    cities_tab_content = ft.Stack(
+        expand=True,
+        controls=[
+            bg_image,
+            bg_gradient_overlay,
+            bg_lightning,
+            bg_rain_1,
+            bg_rain_2,
+            bg_rain_3,
+            bg_star_1,
+            bg_star_2,
+            ft.Column(
+                expand=True,
+                spacing=4,
+                controls=[
+                    preview_banner,
+                    cities_list_view,
+                ],
+            ),
+        ],
+    )
+
     tabs = ft.Tabs(
         selected_index=0,
         length=2,
@@ -896,7 +1115,7 @@ def main(page: ft.Page):
                 ft.TabBarView(
                     expand=True,
                     controls=[
-                        cities_list_view,
+                        cities_tab_content,
                         ft.Container(
                             padding=24,
                             alignment=ft.Alignment.CENTER,
