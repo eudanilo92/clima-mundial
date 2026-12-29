@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import threading
@@ -47,6 +48,7 @@ def main(page: ft.Page):
     selected_search_item = {"data": None}
     cards_map = {}
     card_refs = {}
+    anim_tasks = []
 
     cities_list_view = ft.ListView(expand=True, spacing=8, padding=12)
     globe_status = ft.Text("", size=13, color=ft.Colors.GREY_400)
@@ -63,6 +65,133 @@ def main(page: ft.Page):
 
     def sort_cities_inplace():
         cities.sort(key=lambda c: (0 if c.get("pinned") else 1))
+
+    def cancel_weather_animations():
+        for task in anim_tasks:
+            if not task.done():
+                task.cancel()
+        anim_tasks.clear()
+
+    def build_animated_weather_badge(code: int, is_day: int, temp_val, unit: str, fallback_icon: str = "🌡️"):
+        """Badge animado (56x38) para chuva, tempestade com raios, noite limpa com brilhos, neve e sol."""
+        temp_c = None
+        if isinstance(temp_val, (int, float)):
+            temp_c = (temp_val - 32) * 5 / 9 if unit == "fahrenheit" else float(temp_val)
+
+        is_storm = code in (95, 96, 99)
+        is_rain = code in (51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82) or is_storm
+        is_snow = code in (71, 73, 75, 77, 85, 86) or (temp_c is not None and temp_c <= 2)
+        is_clear_night = (not is_day) and (code in (0, 1))
+
+        base_icon = fallback_icon
+        if is_storm:
+            base_icon = "⛈️"
+        elif is_snow:
+            base_icon = "❄️"
+        elif code == 0:
+            base_icon = "☀️" if is_day else "🌙"
+        elif code in (1, 2):
+            base_icon = "⛅" if is_day else "☁️"
+        elif code == 3:
+            base_icon = "☁️"
+
+        main_icon = ft.Text(base_icon, size=22)
+
+        # Partículas de chuva / neve
+        drop_a = ft.Container(
+            width=2,
+            height=7 if is_rain else 5,
+            border_radius=4,
+            bgcolor=ft.Colors.CYAN_200 if is_rain else ft.Colors.WHITE,
+            left=10,
+            top=20,
+            opacity=0.0,
+        )
+        drop_b = ft.Container(
+            width=2,
+            height=7 if is_rain else 5,
+            border_radius=4,
+            bgcolor=ft.Colors.CYAN_300 if is_rain else ft.Colors.WHITE,
+            left=24,
+            top=22,
+            opacity=0.0,
+        )
+        drop_c = ft.Container(
+            width=2,
+            height=7 if is_rain else 5,
+            border_radius=4,
+            bgcolor=ft.Colors.CYAN_200 if is_rain else ft.Colors.WHITE,
+            left=38,
+            top=18,
+            opacity=0.0,
+        )
+
+        # Raio (tempestade)
+        bolt = ft.Text("⚡", size=13, color=ft.Colors.AMBER_300, right=4, top=14, opacity=0.0)
+
+        # Brilhos (noite limpa)
+        spark_1 = ft.Text("✦", size=10, color=ft.Colors.AMBER_200, left=4, top=2, opacity=0.0)
+        spark_2 = ft.Text("✧", size=9, color=ft.Colors.CYAN_100, right=4, top=4, opacity=0.0)
+
+        badge = ft.Container(
+            width=56,
+            height=38,
+            content=ft.Stack(
+                controls=[
+                    ft.Container(content=main_icon, left=14, top=6),
+                    drop_a,
+                    drop_b,
+                    drop_c,
+                    bolt,
+                    spark_1,
+                    spark_2,
+                ]
+            ),
+        )
+
+        async def animate_loop():
+            step = 0
+            try:
+                while True:
+                    await asyncio.sleep(0.28)
+                    step += 1
+
+                    if is_rain or is_snow:
+                        offsets = [20, 26, 32]
+                        drop_a.top = offsets[step % 3]
+                        drop_b.top = offsets[(step + 1) % 3]
+                        drop_c.top = offsets[(step + 2) % 3]
+                        drop_a.opacity = 0.85
+                        drop_b.opacity = 0.65
+                        drop_c.opacity = 0.85
+                    else:
+                        drop_a.opacity = 0.0
+                        drop_b.opacity = 0.0
+                        drop_c.opacity = 0.0
+
+                    if is_storm:
+                        bolt.opacity = 1.0 if (step % 5 in (1, 2)) else 0.15
+                    else:
+                        bolt.opacity = 0.0
+
+                    if is_clear_night:
+                        spark_1.opacity = 0.95 if (step % 4 in (0, 1)) else 0.2
+                        spark_2.opacity = 0.95 if (step % 4 in (2, 3)) else 0.2
+                    else:
+                        spark_1.opacity = 0.0
+                        spark_2.opacity = 0.0
+
+                    if page.session:
+                        badge.update()
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                pass
+
+        if is_rain or is_snow or is_clear_night:
+            anim_tasks.append(page.run_task(animate_loop))
+
+        return badge, main_icon
 
     def update_globe_async():
         unit_sym = "°F" if state["unit"] == "fahrenheit" else "°C"
@@ -109,13 +238,19 @@ def main(page: ft.Page):
         save_cities(cities)
         render_cities()
 
-    def build_city_card(city, temp_str, icon_str="🌡️"):
+    def build_city_card(city, temp_str, icon_str="🌡️", code=0, is_day=1, temp_val=None):
         key = city_key(city)
         threshold = 110.0
         drag_x = 0.0
         is_pinned = bool(city.get("pinned", False))
 
-        icon_text = ft.Text(icon_str, size=24)
+        badge_container, icon_text = build_animated_weather_badge(
+            code=code,
+            is_day=is_day,
+            temp_val=temp_val,
+            unit=state["unit"],
+            fallback_icon=icon_str,
+        )
         temp_text = ft.Text(temp_str, size=20, weight=ft.FontWeight.W_600)
         card_refs[key] = (icon_text, temp_text)
 
@@ -163,7 +298,7 @@ def main(page: ft.Page):
                     spacing=6,
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     controls=[
-                        icon_text,
+                        badge_container,
                         temp_text,
                         ft.IconButton(
                             icon=ft.Icons.DELETE_OUTLINE,
@@ -272,6 +407,7 @@ def main(page: ft.Page):
         update_globe_async()
 
     def render_cities():
+        cancel_weather_animations()
         sort_cities_inplace()
         cities_list_view.controls.clear()
         cards_map.clear()
@@ -284,22 +420,30 @@ def main(page: ft.Page):
             key = city_key(city)
             cached = prefetch_cache.get((key, unit))
             if cached is not None:
-                temp_str = f"{cached['temp']}{unit_sym}"
-                icon_str = cached["icon"]
-                new_temps_map[key] = cached["temp"]
+                summary = cached
             else:
                 try:
                     summary = get_current_summary_fast(city["lat"], city["lon"], unit)
-                    temp_str = f"{summary['temp']}{unit_sym}"
-                    icon_str = summary["icon"]
-                    new_temps_map[key] = summary["temp"]
                     prefetch_cache[(key, unit)] = summary
                 except Exception:
-                    temp_str = "--"
-                    icon_str = "🌡️"
-                    new_temps_map[key] = None
+                    summary = None
 
-            card = build_city_card(city, temp_str, icon_str)
+            if summary is not None:
+                temp_val = summary["temp"]
+                temp_str = f"{temp_val}{unit_sym}"
+                icon_str = summary["icon"]
+                code = summary.get("code", 0)
+                is_day = summary.get("is_day", 1)
+                new_temps_map[key] = temp_val
+            else:
+                temp_val = None
+                temp_str = "--"
+                icon_str = "🌡️"
+                code = 0
+                is_day = 1
+                new_temps_map[key] = None
+
+            card = build_city_card(city, temp_str, icon_str, code=code, is_day=is_day, temp_val=temp_val)
             cards_map[key] = card
             cities_list_view.controls.append(card)
 
@@ -609,7 +753,14 @@ def main(page: ft.Page):
                 temp_str = f"{prefetched['temp']}{unit_sym}"
                 icon_str = prefetched["icon"]
                 state["temps_map"][key] = prefetched["temp"]
-                card = build_city_card(new_city, temp_str, icon_str)
+                card = build_city_card(
+                    new_city,
+                    temp_str,
+                    icon_str,
+                    code=prefetched.get("code", 0),
+                    is_day=prefetched.get("is_day", 1),
+                    temp_val=prefetched["temp"],
+                )
                 cards_map[key] = card
                 cities_list_view.controls.append(card)
                 save_cities(cities)
