@@ -4,6 +4,7 @@ import os
 import threading
 from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 import flet as ft
 from weather_api import (
     DEFAULT_CITIES,
@@ -31,6 +32,42 @@ def load_cities():
 
 def save_cities(cities):
     CITIES_FILE.write_text(json.dumps(cities, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def format_local_time_and_tz(summary: dict | None, weather_data: dict | None = None) -> str:
+    """Formata hora local e fuso (ex.: '23:49 BRT' ou '11:49 UTC+9') a partir do Open-Meteo."""
+    source = weather_data or summary or {}
+    tz_name = source.get("timezone")
+    tz_abbr = source.get("timezone_abbreviation")
+    cur_time = (source.get("current") or {}).get("time") or (summary or {}).get("time")
+
+    hhmm = ""
+    if isinstance(cur_time, str) and "T" in cur_time:
+        hhmm = cur_time.split("T", 1)[1][:5]
+
+    if tz_name:
+        try:
+            now_tz = datetime.now(ZoneInfo(tz_name))
+            if not hhmm:
+                hhmm = now_tz.strftime("%H:%M")
+            abbr = tz_abbr or now_tz.tzname() or tz_name
+            offset = now_tz.utcoffset()
+            if offset is not None:
+                total_mins = int(offset.total_seconds() // 60)
+                sign = "+" if total_mins >= 0 else "-"
+                abs_mins = abs(total_mins)
+                h, m = divmod(abs_mins, 60)
+                offset_str = f"UTC{sign}{h}" if m == 0 else f"UTC{sign}{h}:{m:02d}"
+                if abbr and abbr != offset_str and not abbr.startswith(("+", "-")):
+                    return f"{hhmm} {abbr} ({offset_str})"
+                return f"{hhmm} {offset_str}"
+            return f"{hhmm} {abbr}".strip()
+        except Exception:
+            pass
+
+    if hhmm and tz_abbr:
+        return f"{hhmm} {tz_abbr}"
+    return hhmm
 
 
 def main(page: ft.Page):
@@ -97,7 +134,6 @@ def main(page: ft.Page):
 
         main_icon = ft.Text(base_icon, size=22)
 
-        # Partículas de chuva / neve
         drop_a = ft.Container(
             width=2,
             height=7 if is_rain else 5,
@@ -126,10 +162,7 @@ def main(page: ft.Page):
             opacity=0.0,
         )
 
-        # Raio (tempestade)
         bolt = ft.Text("⚡", size=13, color=ft.Colors.AMBER_300, right=4, top=14, opacity=0.0)
-
-        # Brilhos (noite limpa)
         spark_1 = ft.Text("✦", size=10, color=ft.Colors.AMBER_200, left=4, top=2, opacity=0.0)
         spark_2 = ft.Text("✧", size=9, color=ft.Colors.CYAN_100, right=4, top=4, opacity=0.0)
 
@@ -238,7 +271,7 @@ def main(page: ft.Page):
         save_cities(cities)
         render_cities()
 
-    def build_city_card(city, temp_str, icon_str="🌡️", code=0, is_day=1, temp_val=None):
+    def build_city_card(city, temp_str, icon_str="🌡️", code=0, is_day=1, temp_val=None, local_time_str=""):
         key = city_key(city)
         threshold = 110.0
         drag_x = 0.0
@@ -252,7 +285,13 @@ def main(page: ft.Page):
             fallback_icon=icon_str,
         )
         temp_text = ft.Text(temp_str, size=20, weight=ft.FontWeight.W_600)
-        card_refs[key] = (icon_text, temp_text)
+        time_text = ft.Text(local_time_str, size=12, color=ft.Colors.BLUE_200)
+        card_refs[key] = (icon_text, temp_text, time_text)
+
+        subtitle_parts = [city.get("country", "")]
+        if local_time_str:
+            subtitle_parts.append(f"🕒 {local_time_str}")
+        subtitle_label = " • ".join(p for p in subtitle_parts if p)
 
         background = ft.Container(
             border_radius=12,
@@ -292,7 +331,7 @@ def main(page: ft.Page):
                         ft.Text(city["name"], weight=ft.FontWeight.BOLD, size=18),
                     ],
                 ),
-                subtitle=ft.Text(city.get("country", "")),
+                subtitle=ft.Text(subtitle_label, size=12, color=ft.Colors.GREY_400),
                 trailing=ft.Row(
                     tight=True,
                     spacing=6,
@@ -387,10 +426,12 @@ def main(page: ft.Page):
         key = city_key(city)
         unit = state["unit"]
         unit_sym = "°F" if unit == "fahrenheit" else "°C"
+        local_time_str = ""
         try:
             summary = get_current_summary_fast(city["lat"], city["lon"], unit)
             temp_str = f"{summary['temp']}{unit_sym}"
             icon_str = summary["icon"]
+            local_time_str = format_local_time_and_tz(summary)
             state["temps_map"][key] = summary["temp"]
             prefetch_cache[(key, unit)] = summary
         except Exception:
@@ -400,9 +441,10 @@ def main(page: ft.Page):
 
         refs = card_refs.get(key)
         if refs:
-            icon_text, temp_text = refs
+            icon_text, temp_text, time_text = refs
             icon_text.value = icon_str
             temp_text.value = temp_str
+            time_text.value = local_time_str
             page.update()
         update_globe_async()
 
@@ -434,6 +476,7 @@ def main(page: ft.Page):
                 icon_str = summary["icon"]
                 code = summary.get("code", 0)
                 is_day = summary.get("is_day", 1)
+                local_time_str = format_local_time_and_tz(summary)
                 new_temps_map[key] = temp_val
             else:
                 temp_val = None
@@ -441,9 +484,18 @@ def main(page: ft.Page):
                 icon_str = "🌡️"
                 code = 0
                 is_day = 1
+                local_time_str = ""
                 new_temps_map[key] = None
 
-            card = build_city_card(city, temp_str, icon_str, code=code, is_day=is_day, temp_val=temp_val)
+            card = build_city_card(
+                city,
+                temp_str,
+                icon_str,
+                code=code,
+                is_day=is_day,
+                temp_val=temp_val,
+                local_time_str=local_time_str,
+            )
             cards_map[key] = card
             cities_list_view.controls.append(card)
 
@@ -484,6 +536,7 @@ def main(page: ft.Page):
         cur = data["current"]
         cur_c = data_c["current"]
         daily = data["daily"]
+        local_time_str = format_local_time_and_tz(None, weather_data=data)
 
         icon_str = get_weather_icon(
             cur.get("weather_code", 0),
@@ -595,6 +648,7 @@ def main(page: ft.Page):
                                     ft.Text(f"{round(cur['temperature_2m'])}{unit_sym}", size=48, weight=ft.FontWeight.BOLD),
                                 ],
                             ),
+                            ft.Text(f"🕒 Hora local: {local_time_str or '--'}", size=14, color=ft.Colors.BLUE_200),
                             ft.Text(f"Sensação térmica: {round(cur['apparent_temperature'])}{unit_sym}", size=16),
                             ft.Row(
                                 spacing=16,
@@ -752,6 +806,7 @@ def main(page: ft.Page):
             if prefetched is not None:
                 temp_str = f"{prefetched['temp']}{unit_sym}"
                 icon_str = prefetched["icon"]
+                local_time_str = format_local_time_and_tz(prefetched)
                 state["temps_map"][key] = prefetched["temp"]
                 card = build_city_card(
                     new_city,
@@ -760,6 +815,7 @@ def main(page: ft.Page):
                     code=prefetched.get("code", 0),
                     is_day=prefetched.get("is_day", 1),
                     temp_val=prefetched["temp"],
+                    local_time_str=local_time_str,
                 )
                 cards_map[key] = card
                 cities_list_view.controls.append(card)
