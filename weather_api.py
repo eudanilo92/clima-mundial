@@ -274,9 +274,11 @@ RMSP_NEIGHBORHOODS = [
 
 RMSP_VIEWBOX = "-47.20,-23.15,-45.65,-24.05"
 
+
 def _normalize(text: str) -> str:
     nfkd = unicodedata.normalize("NFKD", text or "")
     return "".join(ch for ch in nfkd if not unicodedata.combining(ch)).lower()
+
 
 def get_weather_icon(code: int, is_day: int = 1, temp: float | None = None, unit: str = "celsius") -> str:
     """
@@ -305,6 +307,7 @@ def get_weather_icon(code: int, is_day: int = 1, temp: float | None = None, unit
     if code in (95, 96, 99):
         return "⛈️"
     return "🌡️"
+
 
 def search_local_rmsp(query: str) -> list[dict]:
     """Busca instantânea (0 ms) nos 96 distritos de SP, 38 cidades e bairros da RMSP (incluindo todos os 50 de Caieiras)."""
@@ -345,6 +348,7 @@ def search_local_rmsp(query: str) -> list[dict]:
             })
     return matches[:15]
 
+
 def get_current_summary_fast(lat: float, lon: float, unit: str = "celsius") -> dict:
     """Consulta rápida com temperatura atual, ícone WMO (ou ❄️ no frio extremo) e vento."""
     temp_unit = "fahrenheit" if unit == "fahrenheit" else "celsius"
@@ -372,9 +376,11 @@ def get_current_summary_fast(lat: float, lon: float, unit: str = "celsius") -> d
         "icon": get_weather_icon(code, is_day, temp=temp_val, unit=temp_unit),
     }
 
+
 def get_current_temp_fast(lat: float, lon: float, unit: str = "celsius") -> float:
     """Consulta ultra-rápida que baixa apenas a temperatura atual (mantida por compatibilidade)."""
     return get_current_summary_fast(lat, lon, unit)["temp"]
+
 
 def get_weather(lat: float, lon: float, unit: str = "celsius") -> dict:
     temp_unit = "fahrenheit" if unit == "fahrenheit" else "celsius"
@@ -398,6 +404,7 @@ def get_weather(lat: float, lon: float, unit: str = "celsius") -> dict:
     resp = _SESSION.get(url, params=params, timeout=8)
     resp.raise_for_status()
     return resp.json()
+
 
 def get_marine_tide(lat: float, lon: float) -> dict | None:
     """Consulta altura de ondas / condição marítima global (Open-Meteo Marine API)."""
@@ -423,6 +430,30 @@ def get_marine_tide(lat: float, lon: float) -> dict | None:
     except Exception:
         return None
 
+
+def get_surf_condition(marine: dict | None) -> str:
+    """Classifica a condição de surfe com base na altura e período das ondas."""
+    if not marine or marine.get("wave_height") is None:
+        return "Sem dados de maré"
+
+    height = float(marine["wave_height"])
+    period = float(marine.get("wave_period") or 0)
+
+    if height < 0.4:
+        return "Flat / Sem onda para surfe"
+    if height <= 1.2:
+        return "Bom para iniciantes / Maré leve" if period < 9 else "Clássico / Ondas limpas"
+    if height <= 2.2:
+        return "Bom para surfe" if period >= 8 else "Mexido / Condição moderada"
+    return "Pesado / Atenção (experientes)"
+
+
+def detect_coastal(lat: float, lon: float) -> bool:
+    """Identifica se o ponto é litorâneo consultando a Marine API da Open-Meteo."""
+    marine = get_marine_tide(lat, lon)
+    return bool(marine and marine.get("wave_height") is not None)
+
+
 def search_city(query: str, count: int = 10) -> list[dict]:
     results = search_local_rmsp(query)
     seen = {(_normalize(r["name"]), _normalize(r["country"])) for r in results}
@@ -439,6 +470,7 @@ def search_city(query: str, count: int = 10) -> list[dict]:
         resp.raise_for_status()
         data = resp.json()
 
+        geocoding_added = 0
         for item in data.get("results", []):
             name = item.get("name", "")
             admin1 = item.get("admin1", "")
@@ -448,13 +480,17 @@ def search_city(query: str, count: int = 10) -> list[dict]:
                 continue
             seen.add(key)
             parts = [p for p in [name, admin1, country] if p]
+            lat_val = item["latitude"]
+            lon_val = item["longitude"]
+            is_coastal = detect_coastal(lat_val, lon_val) if geocoding_added < 5 else False
+            geocoding_added += 1
             results.append({
                 "name": name,
                 "country": country,
                 "display": ", ".join(parts),
-                "lat": item["latitude"],
-                "lon": item["longitude"],
-                "coastal": False,
+                "lat": lat_val,
+                "lon": lon_val,
+                "coastal": is_coastal,
             })
     except Exception:
         pass
