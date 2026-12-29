@@ -4,6 +4,7 @@ import threading
 from datetime import datetime
 from pathlib import Path
 import flet as ft
+import requests
 from weather_api import (
     DEFAULT_CITIES,
     detect_coastal,
@@ -30,6 +31,47 @@ def load_cities():
 
 def save_cities(cities):
     CITIES_FILE.write_text(json.dumps(cities, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def get_air_quality_data(lat: float, lon: float) -> dict:
+    """Consulta CO₂ (ppm) e Qualidade do Ar (European AQI) via Open-Meteo Air Quality API."""
+    result = {"co2_ppm": None, "aqi": None}
+    try:
+        resp = requests.get(
+            "https://air-quality-api.open-meteo.com/v1/air-quality",
+            params={
+                "latitude": lat,
+                "longitude": lon,
+                "current": "carbon_dioxide,european_aqi",
+            },
+            timeout=6,
+        )
+        if resp.ok:
+            cur = (resp.json().get("current") or {})
+            co2_val = cur.get("carbon_dioxide")
+            aqi_val = cur.get("european_aqi")
+            if co2_val is not None:
+                result["co2_ppm"] = float(co2_val)
+            if aqi_val is not None:
+                result["aqi"] = float(aqi_val)
+    except Exception:
+        pass
+    return result
+
+
+def aqi_status_label(aqi: float) -> tuple[str, str]:
+    """Retorna (classificação, cor_fundo) para o European AQI."""
+    if aqi <= 20:
+        return ("Boa", ft.Colors.GREEN_900)
+    if aqi <= 40:
+        return ("Razoável", ft.Colors.TEAL_900)
+    if aqi <= 60:
+        return ("Moderada", ft.Colors.AMBER_900)
+    if aqi <= 80:
+        return ("Ruim", ft.Colors.DEEP_ORANGE_900)
+    if aqi <= 100:
+        return ("Muito ruim", ft.Colors.RED_900)
+    return ("Extremamente ruim", ft.Colors.PURPLE_900)
 
 
 def main(page: ft.Page):
@@ -355,6 +397,31 @@ def main(page: ft.Page):
             is_coastal=city.get("coastal", False),
         )
 
+        air = get_air_quality_data(city["lat"], city["lon"])
+        co2_ppm = air.get("co2_ppm")
+        aqi_val = air.get("aqi")
+
+        co2_text = f"🫧 CO₂: {round(co2_ppm)} ppm" if co2_ppm is not None else "🫧 CO₂: -- ppm"
+        if aqi_val is not None:
+            aqi_label, air_bg = aqi_status_label(aqi_val)
+            aqi_text = f"🍃 Qualidade do ar: {round(aqi_val)} AQI ({aqi_label})"
+        else:
+            air_bg = ft.Colors.SURFACE_CONTAINER_HIGHEST
+            aqi_text = "🍃 Qualidade do ar: --"
+
+        air_card = ft.Container(
+            padding=ft.Padding.only(left=12, right=12, top=10, bottom=10),
+            border_radius=10,
+            bgcolor=air_bg,
+            content=ft.Column(
+                spacing=4,
+                controls=[
+                    ft.Text(co2_text, size=14, weight=ft.FontWeight.W_600),
+                    ft.Text(aqi_text, size=14, weight=ft.FontWeight.W_600),
+                ],
+            ),
+        )
+
         marine_controls = []
         is_coastal = bool(city.get("coastal", False)) or detect_coastal(city["lat"], city["lon"])
         if is_coastal:
@@ -473,6 +540,7 @@ def main(page: ft.Page):
                                     ),
                                 ],
                             ),
+                            air_card,
                             *marine_controls,
                             ft.Container(
                                 padding=12,
