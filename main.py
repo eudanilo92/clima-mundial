@@ -34,7 +34,7 @@ _TZ_CACHE = {}
 I18N = {
     "pt": {
         "page_title": "Clima Mundial",
-        "appbar_title": "Previsão do Tempo mundial",
+        "appbar_title": "Previsão do Tempo Mundial",
         "add_city": "Adicionar Cidade",
         "add_city_dialog_title": "Adicionar Cidade",
         "add_btn": "Adicionar",
@@ -146,7 +146,7 @@ I18N = {
     },
     "es": {
         "page_title": "Clima Mundial",
-        "appbar_title": "Pronóstico del Tiempo mundial",
+        "appbar_title": "Pronóstico del Tiempo Mundial",
         "add_city": "Añadir Ciudad",
         "add_city_dialog_title": "Añadir Ciudad",
         "add_btn": "Añadir",
@@ -202,7 +202,7 @@ I18N = {
     },
     "fr": {
         "page_title": "Météo Mondiale",
-        "appbar_title": "Prévisions Météo mondiales",
+        "appbar_title": "Prévisions Météo Mondiales",
         "add_city": "Ajouter Ville",
         "add_city_dialog_title": "Ajouter une Ville",
         "add_btn": "Ajouter",
@@ -1362,9 +1362,30 @@ def main(page: ft.Page):
     )
 
     appbar_title_text = ft.Text(tr(lang(), "appbar_title"))
+    season_emojis_strip = ft.Row(
+        spacing=8,
+        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        controls=[
+            ft.Text("☀️", size=14),
+            ft.Text("🌧️", size=14),
+            ft.Text("☁️", size=14),
+            ft.Text("💨", size=14),
+            ft.Text("❄️", size=14),
+            ft.Text("🌪️", size=14),
+        ],
+    )
+    appbar_title_column = ft.Column(
+        spacing=2,
+        tight=True,
+        alignment=ft.MainAxisAlignment.CENTER,
+        controls=[
+            appbar_title_text,
+            season_emojis_strip,
+        ],
+    )
     page.appbar = ft.AppBar(
-        title=appbar_title_text,
-        toolbar_height=64,
+        title=appbar_title_column,
+        toolbar_height=76,
         actions=[
             refresh_icon_btn,
             add_city_button,
