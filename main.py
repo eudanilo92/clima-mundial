@@ -32,13 +32,25 @@ try:
 except Exception:
     _TZ_FINDER = None
 
-CITIES_FILE = Path(__file__).parent / "cities.json"
+BASE_DIR = Path(__file__).parent
+CITIES_FILE = BASE_DIR / "cities.json"
+CACHE_FILE = BASE_DIR / ".weather_cache.json"
+
+_CACHE_LOCK = threading.RLock()
 _TZ_CACHE = {}
 _EXTRAS_CACHE = {}
 _HOURLY_CACHE = {}
 _MOON_TIMES_CACHE = {}
 _WEATHER_CACHE = {}  # (round_lat, round_lon, unit) -> {"ts": float, "data": dict}
-_WEATHER_TTL_SECONDS = 600  # 10 minutos de cache para evitar 429 Too Many Requests
+_SUMMARY_CACHE = {}  # (round_lat, round_lon, unit) -> {"ts": float, "data": dict}
+_INFLIGHT_LOCKS = {}  # key -> threading.Event
+_RATE_LIMIT_UNTIL = 0.0  # epoch timestamp when 429 cooldown expires
+
+_WEATHER_TTL_SECONDS = 900  # 15 minutos
+_SUMMARY_TTL_SECONDS = 600  # 10 minutos
+_EXTRAS_TTL_SECONDS = 1800  # 30 minutos
+_HOURLY_TTL_SECONDS = 1800  # 30 minutos
+_RATE_LIMIT_COOLDOWN_SECONDS = 90  # pausa de 90s após HTTP 429
 
 I18N = {
     "pt": {
@@ -91,7 +103,7 @@ I18N = {
         "search_none": "Nenhum local encontrado para '{query}'.",
         "search_partial_suffix": " (buscando mais opções...)",
         "search_ready_suffix": " Clique para selecionar:",
-        "search_count": "{count} opção(ões) encontrada(s).{suffix}",
+        "search_count": "{count} opção(es) encontrada(s).{suffix}",
         "search_selected": "Selecionado: {display}",
         "search_error": "Erro ao buscar: {err}",
         "switch_unit": "Trocar para {unit}",
@@ -554,25 +566,174 @@ def tr(lang: str, key: str, **kwargs) -> str:
     return template.format(**kwargs) if kwargs else template
 
 
-def get_weather_cached(lat: float, lon: float, unit: str, force: bool = False) -> tuple[dict | None, bool]:
-    """Busca previsão com cache TTL e fallback seguro para HTTP 429 (Too Many Requests).
-    Retorna (data, used_stale_cache).
-    """
-    cache_key = (round(float(lat), 2), round(float(lon), 2), unit)
-    now = time.time()
-    cached = _WEATHER_CACHE.get(cache_key)
-
-    if not force and cached is not None and (now - cached["ts"] < _WEATHER_TTL_SECONDS):
-        return cached["data"], False
-
+def _load_disk_cache() -> dict:
     try:
-        data = get_weather(lat, lon, unit)
-        _WEATHER_CACHE[cache_key] = {"ts": now, "data": data}
-        return data, False
+        if CACHE_FILE.exists():
+            raw = json.loads(CACHE_FILE.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                return raw
     except Exception:
-        if cached is not None:
+        pass
+    return {"weather": {}, "summary": {}, "extras": {}}
+
+
+def _save_disk_cache_locked(payload: dict):
+    try:
+        tmp = CACHE_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(CACHE_FILE)
+    except Exception:
+        pass
+
+
+_DISK_CACHE = _load_disk_cache()
+
+
+def _is_rate_limit_error(exc: Exception) -> bool:
+    msg = str(exc)
+    if "429" in msg or "Too Many Requests" in msg:
+        return True
+    resp = getattr(exc, "response", None)
+    return getattr(resp, "status_code", None) == 429
+
+
+def _trip_rate_limit_cooldown(exc: Exception | None = None):
+    global _RATE_LIMIT_UNTIL
+    retry_after = _RATE_LIMIT_COOLDOWN_SECONDS
+    if exc is not None:
+        resp = getattr(exc, "response", None)
+        hdr = (resp.headers.get("Retry-After") if resp is not None and getattr(resp, "headers", None) else None)
+        if hdr:
+            try:
+                retry_after = max(15, min(300, int(float(hdr))))
+            except Exception:
+                pass
+    with _CACHE_LOCK:
+        _RATE_LIMIT_UNTIL = max(_RATE_LIMIT_UNTIL, time.time() + retry_after)
+
+
+def _in_rate_limit_cooldown() -> bool:
+    with _CACHE_LOCK:
+        return time.time() < _RATE_LIMIT_UNTIL
+
+
+def _run_singleflight(flight_key: str, fn):
+    with _CACHE_LOCK:
+        ev = _INFLIGHT_LOCKS.get(flight_key)
+        is_leader = ev is None
+        if is_leader:
+            ev = threading.Event()
+            _INFLIGHT_LOCKS[flight_key] = ev
+    if not is_leader:
+        ev.wait(timeout=8.0)
+        return None
+    try:
+        return fn()
+    finally:
+        with _CACHE_LOCK:
+            _INFLIGHT_LOCKS.pop(flight_key, None)
+            ev.set()
+
+
+def get_weather_cached(lat: float, lon: float, unit: str, force: bool = False) -> tuple[dict | None, bool]:
+    """Busca previsão com cache em memória + disco, single-flight e cooldown de 429."""
+    coord_key = (round(float(lat), 2), round(float(lon), 2), unit)
+    disk_key = f"{coord_key[0]},{coord_key[1]}:{unit}"
+    now = time.time()
+
+    with _CACHE_LOCK:
+        cached = _WEATHER_CACHE.get(coord_key)
+        if cached is None and disk_key in (_DISK_CACHE.get("weather") or {}):
+            cached = _DISK_CACHE["weather"][disk_key]
+            _WEATHER_CACHE[coord_key] = cached
+
+        if cached is not None and (now - cached.get("ts", 0) < _WEATHER_TTL_SECONDS):
+            if not force or _in_rate_limit_cooldown():
+                return cached["data"], False
+
+        if _in_rate_limit_cooldown() and cached is not None:
             return cached["data"], True
-        return None, True
+
+    def _fetch():
+        try:
+            data = get_weather(lat, lon, unit)
+            entry = {"ts": time.time(), "data": data}
+            with _CACHE_LOCK:
+                _WEATHER_CACHE[coord_key] = entry
+                _DISK_CACHE.setdefault("weather", {})[disk_key] = entry
+                _save_disk_cache_locked(_DISK_CACHE)
+            return data, False
+        except Exception as err:
+            if _is_rate_limit_error(err):
+                _trip_rate_limit_cooldown(err)
+            with _CACHE_LOCK:
+                fb = _WEATHER_CACHE.get(coord_key) or (_DISK_CACHE.get("weather") or {}).get(disk_key)
+            if fb is not None:
+                return fb["data"], True
+            return None, True
+
+    res = _run_singleflight(f"weather:{disk_key}", _fetch)
+    if res is not None:
+        return res
+
+    with _CACHE_LOCK:
+        fb = _WEATHER_CACHE.get(coord_key) or (_DISK_CACHE.get("weather") or {}).get(disk_key)
+    return (fb["data"], True) if fb is not None else (None, True)
+
+
+def get_summary_cached(lat: float, lon: float, unit: str, force: bool = False) -> tuple[dict | None, bool]:
+    """Busca resumo atual com cache em memória + disco e fallback em 429."""
+    coord_key = (round(float(lat), 2), round(float(lon), 2), unit)
+    disk_key = f"{coord_key[0]},{coord_key[1]}:{unit}"
+    now = time.time()
+
+    with _CACHE_LOCK:
+        cached = _SUMMARY_CACHE.get(coord_key)
+        if cached is None and disk_key in (_DISK_CACHE.get("summary") or {}):
+            cached = _DISK_CACHE["summary"][disk_key]
+            _SUMMARY_CACHE[coord_key] = cached
+
+        if cached is not None and (now - cached.get("ts", 0) < _SUMMARY_TTL_SECONDS):
+            if not force or _in_rate_limit_cooldown():
+                return cached["data"], False
+
+        if _in_rate_limit_cooldown() and cached is not None:
+            return cached["data"], True
+
+    def _fetch():
+        try:
+            data = get_current_summary_fast(lat, lon, unit)
+            entry = {"ts": time.time(), "data": data}
+            with _CACHE_LOCK:
+                _SUMMARY_CACHE[coord_key] = entry
+                _DISK_CACHE.setdefault("summary", {})[disk_key] = entry
+                _save_disk_cache_locked(_DISK_CACHE)
+            return data, False
+        except Exception as err:
+            if _is_rate_limit_error(err):
+                _trip_rate_limit_cooldown(err)
+            with _CACHE_LOCK:
+                fb = _SUMMARY_CACHE.get(coord_key) or (_DISK_CACHE.get("summary") or {}).get(disk_key)
+                w_fb = _WEATHER_CACHE.get(f"{coord_key[0]},{coord_key[1]}:{unit}")
+            if fb is not None:
+                return fb["data"], True
+            if w_fb and isinstance(w_fb.get("data"), dict):
+                cur = (w_fb["data"].get("current") or {})
+                if cur.get("temperature_2m") is not None:
+                    synth = {
+                        "temp": round(float(cur["temperature_2m"])),
+                        "icon": get_weather_icon(cur.get("weather_code", 0), cur.get("is_day", 1), temp=cur["temperature_2m"], unit=unit),
+                    }
+                    return synth, True
+            return None, True
+
+    res = _run_singleflight(f"summary:{disk_key}", _fetch)
+    if res is not None:
+        return res
+
+    with _CACHE_LOCK:
+        fb = _SUMMARY_CACHE.get(coord_key) or (_DISK_CACHE.get("summary") or {}).get(disk_key)
+    return (fb["data"], True) if fb is not None else (None, True)
 
 
 def is_daytime_now(client_hour: int | None = None) -> bool:
@@ -626,8 +787,9 @@ def _reverse_geocode_city(lat: float, lon: float, lang: str = "pt") -> tuple[str
 
 def _resolve_tz_name(lat: float, lon: float) -> str | None:
     key = (round(float(lat), 2), round(float(lon), 2))
-    if key in _TZ_CACHE:
-        return _TZ_CACHE[key]
+    with _CACHE_LOCK:
+        if key in _TZ_CACHE:
+            return _TZ_CACHE[key]
 
     tz_name = None
     if _TZ_FINDER is not None:
@@ -636,19 +798,22 @@ def _resolve_tz_name(lat: float, lon: float) -> str | None:
         except Exception:
             tz_name = None
 
-    if not tz_name:
+    if not tz_name and not _in_rate_limit_cooldown():
         try:
             resp = requests.get(
                 "https://api.open-meteo.com/v1/forecast",
                 params={"latitude": lat, "longitude": lon, "timezone": "auto", "forecast_days": 1},
                 timeout=4,
             )
-            if resp.ok:
+            if resp.status_code == 429:
+                _trip_rate_limit_cooldown(resp)
+            elif resp.ok:
                 tz_name = resp.json().get("timezone")
         except Exception:
             tz_name = None
 
-    _TZ_CACHE[key] = tz_name
+    with _CACHE_LOCK:
+        _TZ_CACHE[key] = tz_name
     return tz_name
 
 
@@ -694,6 +859,9 @@ def get_sun_times(lat: float, lon: float, weather_data: dict | None = None) -> t
     if sr_list and ss_list:
         return (_format_iso_hm(sr_list[0]), _format_iso_hm(ss_list[0]))
 
+    if _in_rate_limit_cooldown():
+        return ("--:--", "--:--")
+
     try:
         resp = requests.get(
             "https://api.open-meteo.com/v1/forecast",
@@ -706,7 +874,9 @@ def get_sun_times(lat: float, lon: float, weather_data: dict | None = None) -> t
             },
             timeout=6,
         )
-        if resp.ok:
+        if resp.status_code == 429:
+            _trip_rate_limit_cooldown(resp)
+        elif resp.ok:
             d = resp.json().get("daily") or {}
             sr = (d.get("sunrise") or [None])[0]
             ss = (d.get("sunset") or [None])[0]
@@ -811,50 +981,62 @@ def get_moon_times_for_date(
 ) -> tuple[str, str]:
     date_str = target_date_utc.strftime("%Y-%m-%d")
     cache_key = (round(float(lat), 2), round(float(lon), 2), date_str)
-    if cache_key in _MOON_TIMES_CACHE:
-        return _MOON_TIMES_CACHE[cache_key]
+    with _CACHE_LOCK:
+        if cache_key in _MOON_TIMES_CACHE:
+            return _MOON_TIMES_CACHE[cache_key]
 
     tz_name = _resolve_tz_name(lat, lon)
     rise_hm, set_hm = "--:--", "--:--"
 
-    try:
-        resp = requests.get(
-            "https://api.open-meteo.com/v1/forecast",
-            params={
-                "latitude": lat,
-                "longitude": lon,
-                "daily": "moonrise,moonset",
-                "timezone": "auto",
-                "start_date": date_str,
-                "end_date": date_str,
-            },
-            timeout=4,
-        )
-        if resp.ok:
-            daily = resp.json().get("daily") or {}
-            mr_list = daily.get("moonrise") or []
-            ms_list = daily.get("moonset") or []
-            if mr_list:
-                rise_hm = _format_iso_hm(mr_list[0])
-            if ms_list:
-                set_hm = _format_iso_hm(ms_list[0])
-    except Exception:
-        pass
+    if not _in_rate_limit_cooldown():
+        try:
+            resp = requests.get(
+                "https://api.open-meteo.com/v1/forecast",
+                params={
+                    "latitude": lat,
+                    "longitude": lon,
+                    "daily": "moonrise,moonset",
+                    "timezone": "auto",
+                    "start_date": date_str,
+                    "end_date": date_str,
+                },
+                timeout=4,
+            )
+            if resp.status_code == 429:
+                _trip_rate_limit_cooldown(resp)
+            elif resp.ok:
+                daily = resp.json().get("daily") or {}
+                mr_list = daily.get("moonrise") or []
+                ms_list = daily.get("moonset") or []
+                if mr_list:
+                    rise_hm = _format_iso_hm(mr_list[0])
+                if ms_list:
+                    set_hm = _format_iso_hm(ms_list[0])
+        except Exception:
+            pass
 
     if rise_hm == "--:--" and set_hm == "--:--":
         fb_rise, fb_set = _fallback_moon_times(lat, lon, tz_name, date_str=date_str)
         rise_hm = fb_rise if fb_rise != "--:--" else fallback_rise
         set_hm = fb_set if fb_set != "--:--" else fallback_set
 
-    _MOON_TIMES_CACHE[cache_key] = (rise_hm, set_hm)
+    with _CACHE_LOCK:
+        _MOON_TIMES_CACHE[cache_key] = (rise_hm, set_hm)
     return (rise_hm, set_hm)
 
 
 def get_weather_extras(lat: float, lon: float, is_coastal: bool) -> dict:
-    cache_key = (round(float(lat), 2), round(float(lon), 2))
-    cached = _EXTRAS_CACHE.get(cache_key)
-    if cached is not None:
-        return cached
+    coord_key = (round(float(lat), 2), round(float(lon), 2))
+    disk_key = f"{coord_key[0]},{coord_key[1]}"
+    now = time.time()
+
+    with _CACHE_LOCK:
+        cached = _EXTRAS_CACHE.get(coord_key)
+        if cached is None and disk_key in (_DISK_CACHE.get("extras") or {}):
+            cached = _DISK_CACHE["extras"][disk_key]
+            _EXTRAS_CACHE[coord_key] = cached
+        if cached is not None and (now - cached.get("ts", 0) < _EXTRAS_TTL_SECONDS or _in_rate_limit_cooldown()):
+            return cached["data"]
 
     extras = {
         "uv_max": None,
@@ -884,7 +1066,11 @@ def get_weather_extras(lat: float, lon: float, is_coastal: bool) -> dict:
             },
             timeout=6,
         )
-        if resp.ok:
+        if resp.status_code == 429:
+            _trip_rate_limit_cooldown(resp)
+            if cached is not None:
+                return cached["data"]
+        elif resp.ok:
             payload = resp.json()
             cur = payload.get("current") or {}
             hourly = payload.get("hourly") or {}
@@ -922,9 +1108,10 @@ def get_weather_extras(lat: float, lon: float, is_coastal: bool) -> dict:
             extras["moonrise"] = mr_hm
             extras["moonset"] = ms_hm
     except Exception:
-        pass
+        if cached is not None:
+            return cached["data"]
 
-    if is_coastal:
+    if is_coastal and not _in_rate_limit_cooldown():
         try:
             marine = get_marine_tide(lat, lon)
             if marine and marine.get("wave_height") is not None:
@@ -932,15 +1119,24 @@ def get_weather_extras(lat: float, lon: float, is_coastal: bool) -> dict:
         except Exception:
             pass
 
-    _EXTRAS_CACHE[cache_key] = extras
+    entry = {"ts": time.time(), "data": extras}
+    with _CACHE_LOCK:
+        _EXTRAS_CACHE[coord_key] = entry
+        _DISK_CACHE.setdefault("extras", {})[disk_key] = entry
+        _save_disk_cache_locked(_DISK_CACHE)
     return extras
 
 
 def get_hourly_forecast_for_day(lat: float, lon: float, day_str: str, unit: str) -> list[dict]:
     cache_key = (round(float(lat), 2), round(float(lon), 2), unit)
-    by_day = _HOURLY_CACHE.get(cache_key)
-    if by_day is None:
-        by_day = {}
+    now = time.time()
+    with _CACHE_LOCK:
+        cached = _HOURLY_CACHE.get(cache_key)
+        if cached is not None and (now - cached["ts"] < _HOURLY_TTL_SECONDS or _in_rate_limit_cooldown()):
+            return cached["by_day"].get(day_str, [])
+
+    by_day = {}
+    if not _in_rate_limit_cooldown():
         try:
             resp = requests.get(
                 "https://api.open-meteo.com/v1/forecast",
@@ -955,7 +1151,9 @@ def get_hourly_forecast_for_day(lat: float, lon: float, day_str: str, unit: str)
                 },
                 timeout=7,
             )
-            if resp.ok:
+            if resp.status_code == 429:
+                _trip_rate_limit_cooldown(resp)
+            elif resp.ok:
                 hourly = resp.json().get("hourly") or {}
                 times = hourly.get("time") or []
                 temps = hourly.get("temperature_2m") or []
@@ -979,8 +1177,15 @@ def get_hourly_forecast_for_day(lat: float, lon: float, day_str: str, unit: str)
                     by_day.setdefault(d_part, []).append(entry)
         except Exception:
             pass
-        _HOURLY_CACHE[cache_key] = by_day
-    return by_day.get(day_str, [])
+
+    if by_day:
+        with _CACHE_LOCK:
+            _HOURLY_CACHE[cache_key] = {"ts": time.time(), "by_day": by_day}
+        return by_day.get(day_str, [])
+
+    with _CACHE_LOCK:
+        cached = _HOURLY_CACHE.get(cache_key)
+    return cached["by_day"].get(day_str, []) if cached else []
 
 
 def build_weather_alerts(city, cur_c: dict, extras: dict, lang: str, is_day: bool = False) -> list[tuple[str, ft.Color]]:
@@ -1047,13 +1252,17 @@ def build_sun_badge(mode: str, is_day: bool = False) -> ft.Container:
 
 def get_air_quality_data(lat: float, lon: float) -> dict:
     result = {"co2_ppm": None, "aqi": None}
+    if _in_rate_limit_cooldown():
+        return result
     try:
         resp = requests.get(
             "https://air-quality-api.open-meteo.com/v1/air-quality",
             params={"latitude": lat, "longitude": lon, "current": "carbon_dioxide,european_aqi"},
             timeout=6,
         )
-        if resp.ok:
+        if resp.status_code == 429:
+            _trip_rate_limit_cooldown(resp)
+        elif resp.ok:
             cur = resp.json().get("current") or {}
             if cur.get("carbon_dioxide") is not None:
                 result["co2_ppm"] = float(cur["carbon_dioxide"])
@@ -1093,6 +1302,7 @@ def main(page: ft.Page):
         "hourly_offsets": {},
         "client_hour": None,
         "is_day": is_daytime_now(),
+        "last_toast_ts": 0.0,
     }
     search_timer = {"handle": None}
     search_seq = {"id": 0}
@@ -1198,7 +1408,11 @@ def main(page: ft.Page):
     status_snack = ft.SnackBar(content=ft.Text(""), duration=2800)
     page.overlay.append(status_snack)
 
-    def show_toast(msg: str):
+    def show_toast(msg: str, cooldown_sec: float = 0.0):
+        now = time.time()
+        if cooldown_sec > 0 and (now - state["last_toast_ts"] < cooldown_sec):
+            return
+        state["last_toast_ts"] = now
         status_snack.content = ft.Text(msg)
         status_snack.open = True
         page.update()
@@ -1244,6 +1458,10 @@ def main(page: ft.Page):
 
     def refresh_single_city_details(city):
         sync_theme_from_device_and_apply(force_redraw=False)
+        if _in_rate_limit_cooldown():
+            render_details_view(city, replace_top=True, force_refresh=False)
+            show_toast(tr(lang(), "rate_limited_cache"), cooldown_sec=8.0)
+            return
         key = city_key(city)
         coord_key = (round(float(city["lat"]), 2), round(float(city["lon"]), 2))
         for u in ("celsius", "fahrenheit"):
@@ -1473,25 +1691,27 @@ def main(page: ft.Page):
         cache_key = (key, unit)
         if cache_key in prefetch_cache:
             return
-        try:
-            prefetch_cache[cache_key] = get_current_summary_fast(item["lat"], item["lon"], unit)
-        except Exception:
-            pass
+        summary, _ = get_summary_cached(item["lat"], item["lon"], unit)
+        if summary:
+            prefetch_cache[cache_key] = summary
 
     def fetch_single_city_summary(city):
         key = city_key(city)
         unit = state["unit"]
         unit_sym = "°F" if unit == "fahrenheit" else "°C"
-        try:
-            summary = get_current_summary_fast(city["lat"], city["lon"], unit)
+        summary, stale = get_summary_cached(city["lat"], city["lon"], unit)
+        if summary:
             temp_str = f"{summary['temp']}{unit_sym}"
             icon_str = summary["icon"]
             state["temps_map"][key] = summary["temp"]
             prefetch_cache[(key, unit)] = summary
-        except Exception:
+            if stale:
+                show_toast(tr(lang(), "rate_limited_cache"), cooldown_sec=15.0)
+        else:
             temp_str = "--"
             icon_str = "🌡️"
             state["temps_map"][key] = None
+            show_toast(tr(lang(), "rate_limited_wait"), cooldown_sec=15.0)
 
         clock_label = get_city_clock_label(city["lat"], city["lon"])
         refs = card_refs.get(key)
@@ -1511,6 +1731,8 @@ def main(page: ft.Page):
         unit = state["unit"]
         unit_sym = "°F" if unit == "fahrenheit" else "°C"
         new_temps_map = {}
+        any_stale = False
+        any_missing = False
 
         for city in cities:
             key = city_key(city)
@@ -1520,16 +1742,19 @@ def main(page: ft.Page):
                 icon_str = cached["icon"]
                 new_temps_map[key] = cached["temp"]
             else:
-                try:
-                    summary = get_current_summary_fast(city["lat"], city["lon"], unit)
+                summary, stale = get_summary_cached(city["lat"], city["lon"], unit)
+                if summary:
                     temp_str = f"{summary['temp']}{unit_sym}"
                     icon_str = summary["icon"]
                     new_temps_map[key] = summary["temp"]
                     prefetch_cache[(key, unit)] = summary
-                except Exception:
+                    if stale:
+                        any_stale = True
+                else:
                     temp_str = "--"
                     icon_str = "🌡️"
                     new_temps_map[key] = None
+                    any_missing = True
 
             card = build_city_card(city, temp_str, icon_str)
             cards_map[key] = card
@@ -1539,6 +1764,11 @@ def main(page: ft.Page):
         update_globe_async()
         ensure_clock_ticker()
         page.update()
+
+        if any_stale:
+            show_toast(tr(lang(), "rate_limited_cache"), cooldown_sec=15.0)
+        elif any_missing:
+            show_toast(tr(lang(), "rate_limited_wait"), cooldown_sec=15.0)
 
     def add_detected_location_city(lat: float, lon: float):
         nonlocal cities
@@ -1648,10 +1878,17 @@ def main(page: ft.Page):
 
         def worker():
             try:
+                if _in_rate_limit_cooldown():
+                    render_cities()
+                    show_toast(tr(lang(), "rate_limited_cache"), cooldown_sec=8.0)
+                    return
                 prefetch_cache.clear()
-                _EXTRAS_CACHE.clear()
-                _HOURLY_CACHE.clear()
-                _MOON_TIMES_CACHE.clear()
+                with _CACHE_LOCK:
+                    _SUMMARY_CACHE.clear()
+                    _WEATHER_CACHE.clear()
+                    _EXTRAS_CACHE.clear()
+                    _HOURLY_CACHE.clear()
+                    _MOON_TIMES_CACHE.clear()
                 render_cities()
                 now_str = datetime.now().strftime("%H:%M:%S")
                 show_toast(tr(lang(), "updated_at", time=now_str))
@@ -2033,7 +2270,7 @@ def main(page: ft.Page):
 
         data_c, stale_c = get_weather_cached(city["lat"], city["lon"], "celsius", force=force_refresh)
         if data_c is None:
-            show_toast(tr(l, "rate_limited_wait"))
+            show_toast(tr(l, "rate_limited_wait"), cooldown_sec=10.0)
             return
 
         if unit == "celsius":
@@ -2044,7 +2281,7 @@ def main(page: ft.Page):
                 data, stale = data_c, True
 
         if stale or stale_c:
-            show_toast(tr(l, "rate_limited_cache"))
+            show_toast(tr(l, "rate_limited_cache"), cooldown_sec=15.0)
 
         cur = data["current"]
         cur_c = data_c["current"]
@@ -2283,7 +2520,7 @@ def main(page: ft.Page):
         )
 
         marine_controls = []
-        if is_coastal:
+        if is_coastal and not _in_rate_limit_cooldown():
             marine = get_marine_tide(city["lat"], city["lon"])
             if marine:
                 surf_status = get_surf_condition(marine)
